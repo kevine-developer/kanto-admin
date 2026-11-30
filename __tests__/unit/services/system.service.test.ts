@@ -68,4 +68,49 @@ describe('services/system.service - systemService', () => {
       method: 'DELETE',
     });
   });
+
+  it('getAppLanguages() récupère la configuration séparée des langues UI', async () => {
+    const mockLangConfig = {
+      enabledUiLocales: ['fr', 'mg'],
+      defaultUiLocale: 'fr',
+      fr: true,
+      mg: true,
+      activeLanguages: ['fr', 'mg'],
+      defaultLanguage: 'fr',
+    };
+    const spy = vi.spyOn(apiClient, 'fetchApi').mockResolvedValue(mockLangConfig);
+
+    const res = await systemService.getAppLanguages();
+
+    expect(spy).toHaveBeenCalledWith('/admin/system/languages');
+    expect(res.enabledUiLocales).toEqual(['fr', 'mg']);
+    expect(res.defaultUiLocale).toBe('fr');
+  });
+
+  it('updateAppLanguages() envoie enabledUiLocales et defaultUiLocale vers PUT /admin/system/languages', async () => {
+    const updatedConfig = {
+      enabledUiLocales: ['mg'],
+      defaultUiLocale: 'mg',
+      fr: false,
+      mg: true,
+      activeLanguages: ['mg'],
+      defaultLanguage: 'mg',
+    };
+    const spy = vi.spyOn(apiClient, 'fetchApi').mockResolvedValue(updatedConfig);
+
+    const res = await systemService.updateAppLanguages({
+      enabledUiLocales: ['mg'],
+      defaultUiLocale: 'mg',
+    });
+
+    expect(spy).toHaveBeenCalledWith('/admin/system/languages', {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabledUiLocales: ['mg'],
+        defaultUiLocale: 'mg',
+      }),
+    });
+    expect(res.defaultUiLocale).toBe('mg');
+    expect(res.enabledUiLocales).toEqual(['mg']);
+  });
 });

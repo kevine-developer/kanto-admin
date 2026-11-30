@@ -171,8 +171,10 @@ export const systemService = {
       body: JSON.stringify({ to, template }),
     });
   },
-  // ─── Langues de l'application mobile ────────────────────────────────────────
+  // ─── Langues de l'interface mobile (UI uniquement) ──────────────────────────
   async getAppLanguages(): Promise<{
+    enabledUiLocales: ('fr' | 'mg')[];
+    defaultUiLocale: 'fr' | 'mg';
     fr: boolean;
     mg: boolean;
     activeLanguages: ('fr' | 'mg')[];
@@ -181,7 +183,14 @@ export const systemService = {
     return fetchApi('/admin/system/languages');
   },
 
-  async updateAppLanguages(data: { fr?: boolean; mg?: boolean }): Promise<{
+  async updateAppLanguages(data: {
+    enabledUiLocales?: ('fr' | 'mg')[];
+    defaultUiLocale?: 'fr' | 'mg';
+    fr?: boolean;
+    mg?: boolean;
+  }): Promise<{
+    enabledUiLocales: ('fr' | 'mg')[];
+    defaultUiLocale: 'fr' | 'mg';
     fr: boolean;
     mg: boolean;
     activeLanguages: ('fr' | 'mg')[];
