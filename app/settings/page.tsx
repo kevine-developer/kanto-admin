@@ -140,13 +140,17 @@ export default function SettingsPage() {
   const [revokeOtherSessions, setRevokeOtherSessions] = useState(true);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
-  // État des langues de l'application mobile
+  // État des langues de l'interface (UI uniquement)
   const [appLanguages, setAppLanguages] = useState<{
+    enabledUiLocales: ('fr' | 'mg')[];
+    defaultUiLocale: 'fr' | 'mg';
     fr: boolean;
     mg: boolean;
     activeLanguages: ('fr' | 'mg')[];
     defaultLanguage: 'fr' | 'mg';
   }>({
+    enabledUiLocales: ['fr', 'mg'],
+    defaultUiLocale: 'fr',
     fr: true,
     mg: true,
     activeLanguages: ['fr', 'mg'],
@@ -165,7 +169,14 @@ export default function SettingsPage() {
     systemService.getAppLanguages()
       .then((data) => {
         if (isMounted && data) {
-          setAppLanguages(data);
+          setAppLanguages({
+            enabledUiLocales: data.enabledUiLocales || data.activeLanguages,
+            defaultUiLocale: data.defaultUiLocale || data.defaultLanguage,
+            fr: data.fr,
+            mg: data.mg,
+            activeLanguages: data.activeLanguages || data.enabledUiLocales,
+            defaultLanguage: data.defaultLanguage || data.defaultUiLocale,
+          });
         }
       })
       .catch((err) => {
@@ -182,10 +193,10 @@ export default function SettingsPage() {
   const handleToggleLanguage = async (lang: 'fr' | 'mg') => {
     const isCurrentlyActive = lang === 'fr' ? appLanguages.fr : appLanguages.mg;
     
-    // Règle d'or : interdiction absolue de désactiver la seule langue restante
+    // Règle d'or : interdiction absolue de désactiver la seule langue UI restante
     if (isCurrentlyActive && appLanguages.activeLanguages.length <= 1) {
       toast.error(
-        "Impossible de désactiver toutes les langues : au moins une langue doit obligatoirement rester active pour l'application."
+        "Impossible de désactiver toutes les langues : au moins une langue d'interface doit obligatoirement rester active."
       );
       return;
     }
@@ -193,15 +204,59 @@ export default function SettingsPage() {
     try {
       setIsUpdatingLanguage(lang);
       const nextValue = !isCurrentlyActive;
-      const res = await systemService.updateAppLanguages({ [lang]: nextValue });
-      setAppLanguages(res);
+      const nextLocales = (['fr', 'mg'] as const).filter((loc) =>
+        loc === lang ? nextValue : loc === 'fr' ? appLanguages.fr : appLanguages.mg
+      );
+      const res = await systemService.updateAppLanguages({
+        enabledUiLocales: [...nextLocales],
+        ...(nextLocales.includes(appLanguages.defaultUiLocale)
+          ? { defaultUiLocale: appLanguages.defaultUiLocale }
+          : {}),
+      });
+      setAppLanguages({
+        enabledUiLocales: res.enabledUiLocales || res.activeLanguages,
+        defaultUiLocale: res.defaultUiLocale || res.defaultLanguage,
+        fr: res.fr,
+        mg: res.mg,
+        activeLanguages: res.activeLanguages || res.enabledUiLocales,
+        defaultLanguage: res.defaultLanguage || res.defaultUiLocale,
+      });
       toast.success(
         nextValue
-          ? `Langue ${lang === 'fr' ? 'Française' : 'Malagasy'} activée avec succès !`
-          : `Langue ${lang === 'fr' ? 'Française' : 'Malagasy'} désactivée. Les utilisateurs basculent sur la langue active.`
+          ? `Interface ${lang === 'fr' ? 'Française' : 'Malagasy'} activée. Les contenus restent intacts dans les deux langues.`
+          : `Interface ${lang === 'fr' ? 'Française' : 'Malagasy'} désactivée : repli automatique vers ${(res.defaultUiLocale || res.defaultLanguage).toUpperCase()}. Aucun contenu n'a été masqué ni modifié.`
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erreur mise à jour de la langue';
+      toast.error(msg);
+    } finally {
+      setIsUpdatingLanguage(null);
+    }
+  };
+
+  const handleSetDefaultUiLocale = async (lang: 'fr' | 'mg') => {
+    const isActive = lang === 'fr' ? appLanguages.fr : appLanguages.mg;
+    if (!isActive || appLanguages.defaultUiLocale === lang) return;
+
+    try {
+      setIsUpdatingLanguage(`default:${lang}`);
+      const res = await systemService.updateAppLanguages({
+        enabledUiLocales: appLanguages.enabledUiLocales,
+        defaultUiLocale: lang,
+      });
+      setAppLanguages({
+        enabledUiLocales: res.enabledUiLocales || res.activeLanguages,
+        defaultUiLocale: res.defaultUiLocale || res.defaultLanguage,
+        fr: res.fr,
+        mg: res.mg,
+        activeLanguages: res.activeLanguages || res.enabledUiLocales,
+        defaultLanguage: res.defaultLanguage || res.defaultUiLocale,
+      });
+      toast.success(
+        `Langue d'interface par défaut définie sur ${lang === 'fr' ? 'Français (FR)' : 'Malagasy (MG)'}.`
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Erreur mise à jour de la langue par défaut';
       toast.error(msg);
     } finally {
       setIsUpdatingLanguage(null);
@@ -568,46 +623,57 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* 3. Langues de l'Application Mobile (Kanto MG / FR) */}
+            {/* 3. Langues de l'Interface (UI uniquement — indépendantes des contenus) */}
             <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
                     <Languages size={15} className="text-[var(--accent)]" />
-                    <span>Langues de l&apos;Application Mobile</span>
+                    <span>Langues de l&apos;interface (UI)</span>
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Activez ou désactivez une langue pour l&apos;application. Au moins une langue doit obligatoirement rester active.
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                    Contrôle uniquement la langue des menus, boutons, titres d&apos;écrans et notifications système. Au moins une langue UI doit rester active.
                   </div>
                 </div>
 
                 {isLoadingLanguages ? (
-                  <Loader2 size={14} className="animate-spin text-[var(--text-muted)]" />
+                  <Loader2 size={14} className="animate-spin text-[var(--text-muted)] shrink-0" />
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)]">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)] shrink-0">
                     {appLanguages.activeLanguages.length} / 2 active{appLanguages.activeLanguages.length > 1 ? 's' : ''}
                   </span>
                 )}
               </div>
 
-              {/* Liste des langues */}
+              {/* Avertissement architectural : séparation UI vs Contenus */}
+              <div className="px-3 py-2 rounded-lg border border-sky-500/20 bg-sky-500/5 text-[10.5px] text-[var(--text-muted)] leading-relaxed">
+                <strong className="text-[var(--foreground)]">Séparation Contenu / Interface :</strong> désactiver le français ou le malgache ici modifie uniquement l&apos;affichage de l&apos;interface (avec repli automatique sur la langue UI par défaut). Tous les contenus culturels (ohabolana, angano, kabary, leçons, quiz) restent intégralement disponibles dans les deux langues.
+              </div>
+
+              {/* Liste des langues UI */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 {/* 1. Français */}
                 <div className={`p-3 rounded-lg border transition ${
                   appLanguages.fr
                     ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/10'
-                    : 'border-[var(--card-border)] bg-[var(--input-bg)] opacity-70'
+                    : 'border-[var(--card-border)] bg-[var(--input-bg)] opacity-75'
                 }`}>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">🇫🇷</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--card-border)] text-[10px] font-mono font-bold text-[var(--foreground)]">
+                        FR
+                      </span>
                       <div>
                         <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
                           <span>Français</span>
-                          <span className="text-[10px] font-mono text-[var(--text-muted)]">(FR)</span>
+                          {appLanguages.defaultUiLocale === 'fr' && (
+                            <span className="px-1.5 py-0.2 rounded bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)] text-[9px] font-mono">
+                              Défaut UI
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-[var(--text-muted)]">
-                          {appLanguages.fr ? 'Disponible dans l\'application' : 'Désactivée pour les utilisateurs'}
+                          {appLanguages.fr ? 'Interface disponible pour les utilisateurs' : 'Interface désactivée (contenus FR préservés)'}
                         </div>
                       </div>
                     </div>
@@ -616,7 +682,7 @@ export default function SettingsPage() {
                       type="button"
                       disabled={isUpdatingLanguage !== null || (appLanguages.fr && appLanguages.activeLanguages.length <= 1)}
                       onClick={() => handleToggleLanguage('fr')}
-                      title={appLanguages.fr && appLanguages.activeLanguages.length <= 1 ? "Impossible de désactiver : c'est la seule langue active" : "Activer / Désactiver le français"}
+                      title={appLanguages.fr && appLanguages.activeLanguages.length <= 1 ? "Impossible de désactiver : c'est la seule langue UI active" : "Activer / Désactiver l'interface française"}
                       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden disabled:opacity-40 disabled:cursor-not-allowed ${
                         appLanguages.fr ? 'bg-[var(--accent)]' : 'bg-neutral-300 dark:bg-neutral-700'
                       }`}
@@ -628,29 +694,49 @@ export default function SettingsPage() {
                       />
                     </button>
                   </div>
-                  {appLanguages.fr && appLanguages.activeLanguages.length <= 1 && (
-                    <div className="mt-2 text-[10px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                      <span>• Seule langue active (désactivation impossible)</span>
-                    </div>
-                  )}
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    {appLanguages.fr && appLanguages.activeLanguages.length <= 1 ? (
+                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                        • Seule langue UI active (désactivation impossible)
+                      </div>
+                    ) : (
+                      <div />
+                    )}
+                    {appLanguages.fr && appLanguages.defaultUiLocale !== 'fr' && (
+                      <button
+                        type="button"
+                        disabled={isUpdatingLanguage !== null}
+                        onClick={() => handleSetDefaultUiLocale('fr')}
+                        className="text-[10px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        Définir par défaut
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* 2. Malagasy */}
                 <div className={`p-3 rounded-lg border transition ${
                   appLanguages.mg
                     ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/10'
-                    : 'border-[var(--card-border)] bg-[var(--input-bg)] opacity-70'
+                    : 'border-[var(--card-border)] bg-[var(--input-bg)] opacity-75'
                 }`}>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">🇲🇬</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--card-border)] text-[10px] font-mono font-bold text-[var(--foreground)]">
+                        MG
+                      </span>
                       <div>
                         <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
                           <span>Malagasy</span>
-                          <span className="text-[10px] font-mono text-[var(--text-muted)]">(MG)</span>
+                          {appLanguages.defaultUiLocale === 'mg' && (
+                            <span className="px-1.5 py-0.2 rounded bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)] text-[9px] font-mono">
+                              Défaut UI
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-[var(--text-muted)]">
-                          {appLanguages.mg ? 'Disponible dans l\'application' : 'Désactivée pour les utilisateurs'}
+                          {appLanguages.mg ? 'Interface disponible pour les utilisateurs' : 'Interface désactivée (contenus MG préservés)'}
                         </div>
                       </div>
                     </div>
@@ -659,7 +745,7 @@ export default function SettingsPage() {
                       type="button"
                       disabled={isUpdatingLanguage !== null || (appLanguages.mg && appLanguages.activeLanguages.length <= 1)}
                       onClick={() => handleToggleLanguage('mg')}
-                      title={appLanguages.mg && appLanguages.activeLanguages.length <= 1 ? "Impossible de désactiver : c'est la seule langue active" : "Activer / Désactiver le malagasy"}
+                      title={appLanguages.mg && appLanguages.activeLanguages.length <= 1 ? "Impossible de désactiver : c'est la seule langue UI active" : "Activer / Désactiver l'interface malagasy"}
                       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden disabled:opacity-40 disabled:cursor-not-allowed ${
                         appLanguages.mg ? 'bg-[var(--accent)]' : 'bg-neutral-300 dark:bg-neutral-700'
                       }`}
@@ -671,11 +757,25 @@ export default function SettingsPage() {
                       />
                     </button>
                   </div>
-                  {appLanguages.mg && appLanguages.activeLanguages.length <= 1 && (
-                    <div className="mt-2 text-[10px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                      <span>• Seule langue active (désactivation impossible)</span>
-                    </div>
-                  )}
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    {appLanguages.mg && appLanguages.activeLanguages.length <= 1 ? (
+                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                        • Seule langue UI active (désactivation impossible)
+                      </div>
+                    ) : (
+                      <div />
+                    )}
+                    {appLanguages.mg && appLanguages.defaultUiLocale !== 'mg' && (
+                      <button
+                        type="button"
+                        disabled={isUpdatingLanguage !== null}
+                        onClick={() => handleSetDefaultUiLocale('mg')}
+                        className="text-[10px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        Définir par défaut
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
