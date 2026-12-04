@@ -16,6 +16,7 @@ import {
   Settings2,
   CheckCheck,
   HelpCircle,
+  Info,
   Layers,
   Bell,
   Puzzle,
@@ -76,7 +77,8 @@ const NAV_GROUPS: { label: string; items: { href: string; icon: React.ElementTyp
       { href: '/welcome-slides',    icon: Images,     label: "Écran d'Accueil" },
       { href: '/marketing-banners', icon: Flame,      label: 'Bannières Marketing' },
       { href: '/locks',             icon: Layers,     label: 'Visuels Jeux & Catégories' },
-      { href: '/announcements',      icon: Megaphone,  label: 'Annonces Système' },
+      { href: '/announcements',     icon: Megaphone,  label: 'Annonces Système' },
+      { href: '/info-banners',      icon: Info,       label: "Bandeaux d'info" },
     ],
   },
   {

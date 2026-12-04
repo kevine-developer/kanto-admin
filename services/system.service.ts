@@ -9,6 +9,30 @@ import {
   AdminAuditLog,
 } from '@/types';
 
+export interface InfoBannerPlacementItem {
+  key: string;
+  group: 'heritage' | 'courses';
+  variant: 'heritage' | 'courses';
+  labelFr: string;
+  labelMg: string;
+  screenFr: string;
+  defaultEnabled: boolean;
+  enabled: boolean;
+}
+
+export interface InfoBannerConfig {
+  globalEnabled: boolean;
+  placements: Record<string, boolean>;
+  items: InfoBannerPlacementItem[];
+  activeCount: number;
+  totalCount: number;
+}
+
+export interface UpdateInfoBannerConfigInput {
+  globalEnabled?: boolean;
+  placements?: Record<string, boolean>;
+}
+
 export const systemService = {
   // ─── Notifications ─────────────────────────────────────────────────────────
   async getNotifications(): Promise<NotificationItem[]> {
@@ -197,6 +221,20 @@ export const systemService = {
     defaultLanguage: 'fr' | 'mg';
   }> {
     return fetchApi('/admin/system/languages', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  // ─── Bandeaux d'information (global et par emplacement) ─────────────────────
+  async getInfoBannerConfig(): Promise<InfoBannerConfig> {
+    return fetchApi<InfoBannerConfig>('/admin/system/info-banners');
+  },
+
+  async updateInfoBannerConfig(
+    data: UpdateInfoBannerConfigInput,
+  ): Promise<InfoBannerConfig> {
+    return fetchApi<InfoBannerConfig>('/admin/system/info-banners', {
       method: 'PUT',
       body: JSON.stringify(data),
     });
