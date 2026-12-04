@@ -113,4 +113,43 @@ describe('services/system.service - systemService', () => {
     expect(res.defaultUiLocale).toBe('mg');
     expect(res.enabledUiLocales).toEqual(['mg']);
   });
+
+  it('getInfoBannerConfig() récupère la configuration globale et par emplacement', async () => {
+    const mockConfig = {
+      globalEnabled: true,
+      placements: { conte: true, 'courses:catalog': true },
+      items: [],
+      activeCount: 2,
+      totalCount: 2,
+    };
+    const spy = vi.spyOn(apiClient, 'fetchApi').mockResolvedValue(mockConfig);
+
+    const res = await systemService.getInfoBannerConfig();
+
+    expect(spy).toHaveBeenCalledWith('/admin/system/info-banners');
+    expect(res.globalEnabled).toBe(true);
+    expect(res.placements.conte).toBe(true);
+  });
+
+  it('updateInfoBannerConfig() envoie les modifications vers PUT /admin/system/info-banners', async () => {
+    const updatedConfig = {
+      globalEnabled: false,
+      placements: { conte: false, 'courses:catalog': false },
+      items: [],
+      activeCount: 0,
+      totalCount: 2,
+    };
+    const spy = vi.spyOn(apiClient, 'fetchApi').mockResolvedValue(updatedConfig);
+
+    const res = await systemService.updateInfoBannerConfig({
+      globalEnabled: false,
+    });
+
+    expect(spy).toHaveBeenCalledWith('/admin/system/info-banners', {
+      method: 'PUT',
+      body: JSON.stringify({ globalEnabled: false }),
+    });
+    expect(res.globalEnabled).toBe(false);
+    expect(res.activeCount).toBe(0);
+  });
 });
