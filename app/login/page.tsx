@@ -3,29 +3,33 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { authClient, signIn, signOut, useSession, getSession } from '@/lib/auth-client';
-import {
-  Lock,
-  Mail,
-  Loader2,
-  ShieldAlert,
-  CheckCircle2,
-  ArrowRight,
-  ArrowLeft,
-  Eye,
-  EyeOff,
-  ShieldCheck,
-  Sparkles,
-  BookOpen,
-  Award,
-  X,
-  KeyRound,
-  MailCheck,
-  RotateCcw,
-} from 'lucide-react';
+import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 
 /**
- * Composant de formulaire interne gérant l'état de connexion,
- * le basculement "Mot de passe oublié" et les paramètres d'URL.
+ * Ornement géométrique sobre inspiré de l'art Zafimaniry (filets 1px).
+ */
+function ZafimaniryRule() {
+  return (
+    <svg
+      width="44"
+      height="12"
+      viewBox="0 0 44 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      aria-hidden="true"
+      className="text-[#4A6741] dark:text-[#6B9E61]"
+    >
+      <polygon points="16,6 22,1 28,6 22,11" />
+      <line x1="0" y1="6" x2="16" y2="6" />
+      <line x1="28" y1="6" x2="44" y2="6" />
+    </svg>
+  );
+}
+
+/**
+ * Formulaire d'authentification administrateur :
+ * connexion, vérification stricte du rôle ADMIN et récupération de mot de passe.
  */
 function LoginFormContent() {
   const router = useRouter();
@@ -101,7 +105,6 @@ function LoginFormContent() {
         return;
       }
 
-      // Redirection vers le tableau de bord
       router.replace('/');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Une erreur de communication est survenue.';
@@ -157,590 +160,279 @@ function LoginFormContent() {
     }
   };
 
+  const resetToLogin = () => {
+    setIsForgotMode(false);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  };
+
   return (
-    <div
-      className="min-h-screen flex relative overflow-hidden transition-colors selection:bg-emerald-500/20 selection:text-emerald-300"
-      style={{ background: 'var(--sidebar-bg)' }}
-    >
-      {/* ── Arrière-plan global subtil avec halo lumineux ──────────── */}
-      <div
-        className="pointer-events-none absolute -top-40 -left-40 w-[600px] h-[600px] rounded-full blur-[140px] opacity-20"
-        style={{ background: 'radial-gradient(circle, #3FB950 0%, transparent 70%)' }}
-      />
-      <div
-        className="pointer-events-none absolute -bottom-40 -right-40 w-[600px] h-[600px] rounded-full blur-[140px] opacity-15"
-        style={{ background: 'radial-gradient(circle, #D97706 0%, transparent 70%)' }}
-      />
+    <div className="min-h-screen flex bg-[#F5F4F0] text-[#161614] dark:bg-[#0D0D0B] dark:text-[#F0EFEA] selection:bg-[#4A6741]/20">
+      {/* ── Colonne éditoriale gauche (tablette md+ et desktop) ─────────── */}
+      <aside className="hidden md:flex flex-col justify-between md:w-[40%] lg:w-[42%] max-w-[520px] shrink-0 md:p-10 lg:p-14 xl:p-16 bg-[#FAF9F6] dark:bg-[#121210] border-r border-[#E4E1D8] dark:border-[#24231E]">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[15px] font-bold tracking-tight text-[#161614] dark:text-[#F0EFEA]">
+            kanto<span className="text-[#4A6741] dark:text-[#6B9E61]">.mg</span>
+          </span>
+          <span className="text-[11px] uppercase tracking-[0.12em] font-medium text-[#7A766E] dark:text-[#86837A]">
+            Administration
+          </span>
+        </div>
 
-      {/* ── Panneau gauche : Brand & Présentation du Conservatoire ──── */}
-      <div
-        className="hidden lg:flex flex-col justify-between p-12 w-[460px] shrink-0 relative overflow-hidden z-10"
-        style={{
-          borderRight: '1px solid var(--sidebar-border)',
-          background: 'linear-gradient(180deg, rgba(14,18,24,0.7) 0%, rgba(8,10,13,0.95) 100%)',
-          backdropFilter: 'blur(20px)',
-        }}
-      >
-        {/* Motifs géométriques subtils en filigrane */}
-        <div
-          className="absolute inset-0 opacity-[0.03] pointer-events-none"
-          style={{
-            backgroundImage: `radial-gradient(var(--sidebar-fg) 1px, transparent 1px)`,
-            backgroundSize: '24px 24px',
-          }}
-        />
+        <div className="space-y-6 my-auto">
+          <ZafimaniryRule />
 
-        {/* Partie haute : Logo & Identité */}
-        <div className="relative z-10">
-          <div className="flex items-center gap-3.5 mb-14">
+          <h2 className="text-3xl xl:text-[34px] font-semibold tracking-tight leading-[1.18] text-[#161614] dark:text-[#F0EFEA]">
+            Ny teny malagasy,
+            <br />
+            <span className="text-[#4A6741] dark:text-[#6B9E61]">lova velona.</span>
+          </h2>
+
+          <p className="text-sm leading-relaxed text-[#57544D] dark:text-[#9E9B92] max-w-sm">
+            Espace de gouvernance du patrimoine, des archives culturelles et de la modération Kanto MG.
+          </p>
+        </div>
+
+        <div className="pt-6 border-t border-[#E8E5DC] dark:border-[#24231E] flex items-center justify-between text-[11px] text-[#7A766E] dark:text-[#7E7B72]">
+          <span>Accès administrateur · RBAC</span>
+          <span>© {new Date().getFullYear()} Kanto MG</span>
+        </div>
+      </aside>
+
+      {/* ── Zone centrale d'authentification ─────────────────────────── */}
+      <main className="flex-1 flex flex-col justify-between px-6 py-8 sm:px-10 md:px-12 lg:px-16">
+        {/* En-tête mobile uniquement */}
+        <header className="flex items-baseline justify-between md:hidden">
+          <span className="text-[15px] font-bold tracking-tight text-[#161614] dark:text-[#F0EFEA]">
+            kanto<span className="text-[#4A6741] dark:text-[#6B9E61]">.mg</span>
+          </span>
+          <span className="text-[11px] uppercase tracking-[0.12em] font-medium text-[#7A766E] dark:text-[#86837A]">
+            Administration
+          </span>
+        </header>
+
+        <div className="w-full max-w-[380px] mx-auto my-auto py-8">
+          {/* Alerte Erreur sobre */}
+          {errorMessage && (
             <div
-              className="w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-lg font-heritage shadow-lg shadow-emerald-500/20 ring-1 ring-white/10"
-              style={{
-                background: 'linear-gradient(135deg, #3FB950 0%, #2EA043 100%)',
-                color: '#080B0F',
-              }}
+              role="alert"
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-[#E6C5C0] bg-[#FAF1F0] text-[#7A2319] dark:border-[#4A2521] dark:bg-[#231412] dark:text-[#F2ACA5] text-xs mb-6"
             >
-              K
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span
-                  className="font-heritage font-bold text-lg tracking-tight leading-none"
-                  style={{ color: 'var(--sidebar-fg)' }}
-                >
-                  Kanto
-                </span>
-                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full font-semibold tracking-wider bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  Admin
-                </span>
-              </div>
-              <div
-                className="text-[11px] font-mono uppercase tracking-widest mt-1"
-                style={{ color: 'var(--sidebar-muted)' }}
+              <div className="flex-1 leading-relaxed font-medium">{errorMessage}</div>
+              <button
+                type="button"
+                onClick={() => setErrorMessage(null)}
+                className="p-0.5 rounded text-current opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
+                aria-label="Fermer l'alerte"
               >
-                Conservatoire National
-              </div>
+                <X size={14} />
+              </button>
             </div>
-          </div>
+          )}
 
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-medium bg-white/5 border border-white/10 text-[var(--sidebar-fg)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Patrimoine Culturel Vivant Malagasy
-            </div>
-
-            <h2
-              className="text-3xl xl:text-4xl font-bold font-heritage leading-[1.18] tracking-tight"
-              style={{ color: 'var(--sidebar-fg)' }}
-            >
-              Ny teny malagasy,
-              <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-300">
-                tsara fitahiana.
-              </span>
-            </h2>
-
-            <p
-              className="text-xs xl:text-sm leading-relaxed pt-1"
-              style={{ color: 'var(--sidebar-muted)' }}
-            >
-              Plateforme centralisée de gestion, de transcription et de diffusion
-              des richesses culturelles et linguistiques de Madagascar.
-            </p>
-          </div>
-        </div>
-
-        {/* Partie médiane : Cartes piliers du conservatoire */}
-        <div className="relative z-10 space-y-3.5 my-8">
-          <div
-            className="flex items-start gap-3.5 p-3.5 rounded-xl border transition-all"
-            style={{
-              background: 'rgba(255, 255, 255, 0.02)',
-              borderColor: 'var(--sidebar-border)',
-            }}
-          >
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              <Sparkles size={16} />
-            </div>
-            <div>
-              <div className="text-xs font-semibold" style={{ color: 'var(--sidebar-fg)' }}>
-                Phonothèque IA Gemini TTS
+          {/* ── Mode 1 : Confirmation d'envoi de réinitialisation ───── */}
+          {isForgotMode && successMessage ? (
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#4A6741] dark:text-[#6B9E61]">
+                  Instructions envoyées
+                </p>
+                <h1 className="text-2xl font-semibold tracking-tight text-[#161614] dark:text-[#F0EFEA]">
+                  Vérifiez votre boîte email
+                </h1>
+                <p className="text-sm leading-relaxed text-[#57544D] dark:text-[#9E9B92]">
+                  Si l&apos;adresse <span className="font-semibold text-[#161614] dark:text-[#F0EFEA]">{email}</span> est
+                  associée à un compte administrateur, un lien de réinitialisation valable 1 heure vient de vous être envoyé.
+                </p>
               </div>
-              <div className="text-[11px] mt-0.5" style={{ color: 'var(--sidebar-muted)' }}>
-                Synthèse vocale native & enregistrements authentiques
-              </div>
-            </div>
-          </div>
 
-          <div
-            className="flex items-start gap-3.5 p-3.5 rounded-xl border transition-all"
-            style={{
-              background: 'rgba(255, 255, 255, 0.02)',
-              borderColor: 'var(--sidebar-border)',
-            }}
-          >
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              <BookOpen size={16} />
-            </div>
-            <div>
-              <div className="text-xs font-semibold" style={{ color: 'var(--sidebar-fg)' }}>
-                Corpus des Ohabolana & Billets
-              </div>
-              <div className="text-[11px] mt-0.5" style={{ color: 'var(--sidebar-muted)' }}>
-                Archives numismatiques, proverbes, contes & fady
-              </div>
-            </div>
-          </div>
-
-          <div
-            className="flex items-start gap-3.5 p-3.5 rounded-xl border transition-all"
-            style={{
-              background: 'rgba(255, 255, 255, 0.02)',
-              borderColor: 'var(--sidebar-border)',
-            }}
-          >
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-teal-500/10 text-teal-400 border border-teal-500/20">
-              <Award size={16} />
-            </div>
-            <div>
-              <div className="text-xs font-semibold" style={{ color: 'var(--sidebar-fg)' }}>
-                Supervision & Rangs Culturels
-              </div>
-              <div className="text-[11px] mt-0.5" style={{ color: 'var(--sidebar-muted)' }}>
-                Gestion des apprenants, quêtes civiques & verrous
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Partie basse : Badge de sécurité & Version */}
-        <div
-          className="relative z-10 pt-5 border-t flex items-center justify-between text-[11px]"
-          style={{
-            borderColor: 'var(--sidebar-border)',
-            color: 'var(--sidebar-muted)',
-          }}
-        >
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={14} className="text-emerald-400" />
-            <span>Accès sécurisé RBAC · SSL/TLS</span>
-          </div>
-          <span className="font-mono text-[10px]">v1.0.4</span>
-        </div>
-      </div>
-
-      {/* ── Panneau droit : Formulaire d'authentification ─────────── */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10 lg:p-14 relative z-10">
-        <div className="w-full max-w-md">
-
-          {/* Carte principale avec effet glassmorphism élégant */}
-          <div
-            className="rounded-3xl p-7 sm:p-9 shadow-2xl relative overflow-hidden transition-all duration-300"
-            style={{
-              background: 'var(--sidebar-hover)',
-              border: '1px solid var(--sidebar-border)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.03)',
-            }}
-          >
-            {/* Liseré supérieur émeraude décoratif */}
-            <div
-              className="absolute top-0 left-0 right-0 h-[2px]"
-              style={{
-                background: 'linear-gradient(90deg, transparent 0%, #3FB950 50%, transparent 100%)',
-              }}
-            />
-
-            {/* Logo pour mobile */}
-            <div className="flex items-center gap-3 mb-6 lg:hidden">
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm font-heritage shadow-md"
-                style={{ background: 'var(--sidebar-accent)', color: '#080B0F' }}
-              >
-                K
-              </div>
-              <div>
-                <span
-                  className="font-heritage font-bold text-base block leading-none"
-                  style={{ color: 'var(--sidebar-fg)' }}
-                >
-                  Kanto Admin
-                </span>
-                <span
-                  className="text-[10px] font-mono uppercase tracking-wider"
-                  style={{ color: 'var(--sidebar-muted)' }}
-                >
-                  Conservatoire
-                </span>
-              </div>
-            </div>
-
-            {/* Alerte Erreur avec bouton fermer */}
-            {errorMessage && (
-              <div
-                className="flex items-start gap-3 p-3.5 rounded-2xl text-xs mb-5 animate-in fade-in slide-in-from-top-2 duration-200"
-                style={{
-                  background: 'rgba(239, 68, 68, 0.08)',
-                  border: '1px solid rgba(239, 68, 68, 0.25)',
-                  color: '#F87171',
-                }}
-              >
-                <ShieldAlert size={16} className="shrink-0 mt-0.5 text-red-400" />
-                <div className="flex-1 leading-relaxed font-medium">{errorMessage}</div>
+              <div className="space-y-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setErrorMessage(null)}
-                  className="p-1 rounded-lg text-red-400/70 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
-                  aria-label="Fermer l'alerte"
+                  disabled={isLoading || resendCooldown > 0}
+                  onClick={() => handleForgotPassword()}
+                  className="w-full h-11 px-4 rounded-lg text-sm font-medium border border-[#D8D4CA] dark:border-[#2C2A24] bg-white dark:bg-[#161613] text-[#161614] dark:text-[#F0EFEA] hover:bg-[#FAF9F6] dark:hover:bg-[#1D1C18] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <X size={14} />
+                  {resendCooldown > 0
+                    ? `Renvoyer un email (${resendCooldown}s)`
+                    : "Renvoyer l'email de réinitialisation"}
                 </button>
+
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={resetToLogin}
+                    className="text-xs font-medium text-[#6D6A62] dark:text-[#9E9B92] hover:text-[#161614] dark:hover:text-[#F0EFEA] transition-colors cursor-pointer"
+                  >
+                    ← Retour à la connexion
+                  </button>
+                </div>
               </div>
-            )}
+            </div>
+          ) : isForgotMode ? (
+            /* ── Mode 2 : Formulaire Mot de passe oublié ─────────────── */
+            <div>
+              <div className="mb-7 space-y-2">
+                <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#4A6741] dark:text-[#6B9E61]">
+                  Accès administrateur
+                </p>
+                <h1 className="text-2xl font-semibold tracking-tight text-[#161614] dark:text-[#F0EFEA]">
+                  Récupération de compte
+                </h1>
+                <p className="text-sm leading-relaxed text-[#57544D] dark:text-[#9E9B92]">
+                  Saisissez votre adresse email administrateur pour recevoir un lien de réinitialisation.
+                </p>
+              </div>
 
-            {/* ── Mode 1 : Mot de passe oublié — Confirmation d'envoi ─── */}
-            {isForgotMode && successMessage ? (
-              <div className="space-y-6 text-center py-2 animate-in fade-in zoom-in-95 duration-200">
-                <div className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-inner">
-                  <MailCheck size={28} />
+              <form onSubmit={handleForgotPassword} className="space-y-5">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="forgot-email"
+                    className="text-xs font-semibold block text-[#161614] dark:text-[#F0EFEA]"
+                  >
+                    Adresse Email Administrateur
+                  </label>
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@kanto.mg"
+                    autoComplete="email"
+                    className="w-full h-11 px-3.5 rounded-lg text-sm bg-white dark:bg-[#161613] border border-[#DDD9D0] dark:border-[#2C2A24] text-[#161614] dark:text-[#F0EFEA] placeholder:text-[#9E9A90] dark:placeholder:text-[#5F5D55] outline-none focus:border-[#4A6741] dark:focus:border-[#6B9E61] transition-colors"
+                  />
                 </div>
 
-                <div className="space-y-2">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    <CheckCircle2 size={12} />
-                    Instructions envoyées
-                  </div>
-                  <h1
-                    className="text-xl font-bold font-heritage tracking-tight"
-                    style={{ color: 'var(--sidebar-fg)' }}
-                  >
-                    Vérifiez votre boîte email
-                  </h1>
-                  <p
-                    className="text-xs sm:text-sm leading-relaxed"
-                    style={{ color: 'var(--sidebar-muted)' }}
-                  >
-                    Si l&apos;adresse <span className="font-semibold text-emerald-400">{email}</span> est
-                    rattachée à un compte administrateur, un lien de réinitialisation sécurisé vous a été expédié.
-                  </p>
-                </div>
-
-                <div
-                  className="p-3.5 rounded-xl border text-left text-xs space-y-1.5"
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.02)',
-                    borderColor: 'var(--sidebar-border)',
-                  }}
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full h-11 px-4 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 bg-[#4A6741] hover:bg-[#3A5332] dark:bg-[#4A6741] dark:hover:bg-[#56794C] text-[#FAF9F6] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <div className="font-semibold text-[var(--sidebar-fg)] flex items-center gap-1.5">
-                    <Sparkles size={13} className="text-emerald-400" />
-                    <span>Conseil de sécurité</span>
-                  </div>
-                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--sidebar-muted)' }}>
-                    Le lien est valable 1 heure. Si vous ne recevez rien d&apos;ici 2 minutes, vérifiez
-                    votre dossier de courriers indésirables (spams).
-                  </p>
-                </div>
+                  {isLoading ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span>Transmission en cours...</span>
+                    </>
+                  ) : (
+                    <span>Envoyer les instructions de réinitialisation</span>
+                  )}
+                </button>
 
-                <div className="space-y-2.5 pt-1">
+                <div className="pt-1">
                   <button
                     type="button"
-                    disabled={isLoading || resendCooldown > 0}
-                    onClick={() => handleForgotPassword()}
-                    className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 border border-[var(--sidebar-border)] hover:bg-white/5"
-                    style={{ color: 'var(--sidebar-fg)' }}
+                    onClick={resetToLogin}
+                    className="text-xs font-medium text-[#6D6A62] dark:text-[#9E9B92] hover:text-[#161614] dark:hover:text-[#F0EFEA] transition-colors cursor-pointer"
                   >
-                    <RotateCcw size={13} />
-                    <span>
-                      {resendCooldown > 0
-                        ? `Renvoyer un email (${resendCooldown}s)`
-                        : "Renvoyer l'email de réinitialisation"}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsForgotMode(false);
-                      setSuccessMessage(null);
-                      setErrorMessage(null);
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline p-2 rounded-lg transition-colors cursor-pointer"
-                    style={{ color: 'var(--sidebar-muted)' }}
-                  >
-                    <ArrowLeft size={13} />
-                    <span>Retour à la connexion</span>
+                    ← Retour à la page de connexion
                   </button>
                 </div>
+              </form>
+            </div>
+          ) : (
+            /* ── Mode 3 : Formulaire Connexion Principale ────────────── */
+            <div>
+              <div className="mb-8 space-y-2">
+                <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#4A6741] dark:text-[#6B9E61]">
+                  Portail sécurisé
+                </p>
+                <h1 className="text-2xl font-semibold tracking-tight text-[#161614] dark:text-[#F0EFEA]">
+                  Connexion Administrateur
+                </h1>
+                <p className="text-sm leading-relaxed text-[#57544D] dark:text-[#9E9B92]">
+                  Identifiez-vous pour accéder au conservatoire.
+                </p>
               </div>
-            ) : isForgotMode ? (
-              /* ── Mode 2 : Formulaire Mot de passe oublié ───────────── */
-              <div>
-                <div className="mb-7">
-                  <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl mb-4 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-inner">
-                    <Mail size={20} />
-                  </div>
 
-                  <h1
-                    className="text-2xl font-bold font-heritage tracking-tight"
-                    style={{ color: 'var(--sidebar-fg)' }}
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="login-email"
+                    className="text-xs font-semibold block text-[#161614] dark:text-[#F0EFEA]"
                   >
-                    Récupération de compte
-                  </h1>
-                  <p
-                    className="text-xs sm:text-sm mt-1.5 leading-relaxed"
-                    style={{ color: 'var(--sidebar-muted)' }}
-                  >
-                    Entrez l&apos;adresse email rattachée à votre profil administrateur pour recevoir
-                    les instructions de réinitialisation.
-                  </p>
+                    Adresse Email
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@kanto.mg"
+                    autoComplete="username"
+                    className="w-full h-11 px-3.5 rounded-lg text-sm bg-white dark:bg-[#161613] border border-[#DDD9D0] dark:border-[#2C2A24] text-[#161614] dark:text-[#F0EFEA] placeholder:text-[#9E9A90] dark:placeholder:text-[#5F5D55] outline-none focus:border-[#4A6741] dark:focus:border-[#6B9E61] transition-colors"
+                  />
                 </div>
 
-                <form onSubmit={handleForgotPassword} className="space-y-4">
-                  <div className="space-y-1.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
                     <label
-                      htmlFor="forgot-email"
-                      className="text-xs font-semibold block"
-                      style={{ color: 'var(--sidebar-fg)' }}
+                      htmlFor="login-password"
+                      className="text-xs font-semibold block text-[#161614] dark:text-[#F0EFEA]"
                     >
-                      Adresse Email Administrateur
+                      Mot de Passe
                     </label>
-                    <div className="relative">
-                      <Mail
-                        size={15}
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors"
-                        style={{ color: 'var(--sidebar-muted)' }}
-                      />
-                      <input
-                        id="forgot-email"
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@kanto.mg"
-                        autoComplete="email"
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm transition-all outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
-                        style={{
-                          background: 'var(--sidebar-bg)',
-                          border: '1px solid var(--sidebar-border)',
-                          color: 'var(--sidebar-fg)',
-                        }}
-                      />
-                    </div>
-                    <p
-                      className="text-[11px] leading-relaxed mt-1"
-                      style={{ color: 'var(--sidebar-muted)' }}
-                    >
-                      🛡️ Seules les adresses email associées à un compte administrateur vérifié peuvent être réinitialisées ici.
-                    </p>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 mt-3 shadow-lg shadow-emerald-500/15 hover:shadow-emerald-500/25 active:scale-[0.99]"
-                    style={{
-                      background: 'linear-gradient(135deg, #3FB950 0%, #2EA043 100%)',
-                      color: '#080B0F',
-                    }}
-                  >
-                    {isLoading ? (
-                      <>
-                        <Loader2 size={15} className="animate-spin" />
-                        <span>Transmission en cours...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Envoyer les instructions de réinitialisation</span>
-                        <ArrowRight size={15} />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="text-center pt-2">
                     <button
                       type="button"
                       onClick={() => {
-                        setIsForgotMode(false);
+                        setIsForgotMode(true);
                         setErrorMessage(null);
                         setSuccessMessage(null);
                       }}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline cursor-pointer transition-colors p-2 rounded-lg"
-                      style={{ color: 'var(--sidebar-muted)' }}
+                      className="text-xs font-medium text-[#4A6741] dark:text-[#6B9E61] hover:underline cursor-pointer"
                     >
-                      <ArrowLeft size={13} />
-                      <span>Retour à la page de connexion</span>
+                      Mot de passe oublié ?
                     </button>
                   </div>
-                </form>
-              </div>
-            ) : (
-              /* ── Mode 3 : Formulaire Connexion Principale ─────────── */
-              <div>
-                <div className="mb-7">
-                  <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl mb-4 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-inner">
-                    <KeyRound size={20} />
-                  </div>
 
-                  <h1
-                    className="text-2xl font-bold font-heritage tracking-tight"
-                    style={{ color: 'var(--sidebar-fg)' }}
-                  >
-                    Connexion Administrateur
-                  </h1>
-                  <p
-                    className="text-xs sm:text-sm mt-1.5 leading-relaxed"
-                    style={{ color: 'var(--sidebar-muted)' }}
-                  >
-                    Identifiez-vous pour administrer les archives et le conservatoire.
-                  </p>
+                  <div className="relative">
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      autoComplete="current-password"
+                      className="w-full h-11 pl-3.5 pr-11 rounded-lg text-sm bg-white dark:bg-[#161613] border border-[#DDD9D0] dark:border-[#2C2A24] text-[#161614] dark:text-[#F0EFEA] placeholder:text-[#9E9A90] dark:placeholder:text-[#5F5D55] outline-none focus:border-[#4A6741] dark:focus:border-[#6B9E61] transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-[#7A766E] hover:text-[#161614] dark:text-[#86837A] dark:hover:text-[#F0EFEA] transition-colors cursor-pointer"
+                      aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                      title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
 
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  {/* Champ Email */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="login-email"
-                      className="text-xs font-semibold block"
-                      style={{ color: 'var(--sidebar-fg)' }}
-                    >
-                      Adresse Email
-                    </label>
-                    <div className="relative">
-                      <Mail
-                        size={15}
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors"
-                        style={{ color: 'var(--sidebar-muted)' }}
-                      />
-                      <input
-                        id="login-email"
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@kanto.mg"
-                        autoComplete="username"
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs sm:text-sm transition-all outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
-                        style={{
-                          background: 'var(--sidebar-bg)',
-                          border: '1px solid var(--sidebar-border)',
-                          color: 'var(--sidebar-fg)',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Champ Mot de Passe avec Toggle Afficher/Masquer */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label
-                        htmlFor="login-password"
-                        className="text-xs font-semibold block"
-                        style={{ color: 'var(--sidebar-fg)' }}
-                      >
-                        Mot de Passe
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsForgotMode(true);
-                          setErrorMessage(null);
-                          setSuccessMessage(null);
-                        }}
-                        className="text-[11px] font-medium hover:underline cursor-pointer transition-opacity text-emerald-400 hover:text-emerald-300"
-                      >
-                        Mot de passe oublié ?
-                      </button>
-                    </div>
-
-                    <div className="relative">
-                      <Lock
-                        size={15}
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors"
-                        style={{ color: 'var(--sidebar-muted)' }}
-                      />
-                      <input
-                        id="login-password"
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        autoComplete="current-password"
-                        className="w-full pl-10 pr-11 py-2.5 rounded-xl text-xs sm:text-sm transition-all outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
-                        style={{
-                          background: 'var(--sidebar-bg)',
-                          border: '1px solid var(--sidebar-border)',
-                          color: 'var(--sidebar-fg)',
-                        }}
-                      />
-                      {/* Bouton Voir / Masquer Mot de passe */}
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        tabIndex={0}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg transition-colors cursor-pointer text-[var(--sidebar-muted)] hover:text-[var(--sidebar-fg)] hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-                        aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                        title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                      >
-                        {showPassword ? (
-                          <EyeOff size={16} className="text-emerald-400" />
-                        ) : (
-                          <Eye size={16} />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Bouton de Connexion */}
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 mt-4 shadow-lg shadow-emerald-500/15 hover:shadow-emerald-500/25 active:scale-[0.99]"
-                    style={{
-                      background: 'linear-gradient(135deg, #3FB950 0%, #2EA043 100%)',
-                      color: '#080B0F',
-                    }}
-                  >
-                    {isLoading ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        <span>Vérification des privilèges...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Accéder au Conservatoire</span>
-                        <ArrowRight size={16} />
-                      </>
-                    )}
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {/* Note de bas de formulaire */}
-            <div
-              className="mt-6 pt-5 border-t text-center text-[11px]"
-              style={{
-                borderColor: 'var(--sidebar-border)',
-                color: 'var(--sidebar-muted)',
-              }}
-            >
-              Portail sécurisé Kanto · Sauvegarde du patrimoine malagasy
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full h-11 px-4 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 bg-[#4A6741] hover:bg-[#3A5332] dark:bg-[#4A6741] dark:hover:bg-[#56794C] text-[#FAF9F6] transition-colors cursor-pointer disabled:opacity-50 mt-2"
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span>Vérification...</span>
+                    </>
+                  ) : (
+                    <span>Accéder au Conservatoire</span>
+                  )}
+                </button>
+              </form>
             </div>
-          </div>
-
-          {/* Mentions légales / crédits en bas de page */}
-          <div
-            className="text-center text-[11px] mt-6 flex items-center justify-center gap-3"
-            style={{ color: 'var(--sidebar-muted)' }}
-          >
-            <span>© {new Date().getFullYear()} Kanto Conservatoire</span>
-            <span>•</span>
-            <span>Accès Administrateurs</span>
-          </div>
-
+          )}
         </div>
-      </div>
+
+        {/* Pied de page mobile */}
+        <footer className="text-center text-[11px] text-[#7A766E] dark:text-[#7E7B72] md:hidden">
+          © {new Date().getFullYear()} Kanto MG · Accès Administrateurs
+        </footer>
+      </main>
     </div>
   );
 }
@@ -753,11 +445,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div
-          className="min-h-screen flex items-center justify-center"
-          style={{ background: 'var(--sidebar-bg)' }}
-        >
-          <Loader2 size={28} className="animate-spin text-emerald-400" />
+        <div className="min-h-screen flex items-center justify-center bg-[#F5F4F0] dark:bg-[#0D0D0B]">
+          <Loader2 size={24} className="animate-spin text-[#4A6741] dark:text-[#6B9E61]" />
         </div>
       }
     >

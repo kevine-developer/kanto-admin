@@ -131,4 +131,59 @@ describe('app/info-banners/page - Gestion des bandeaux d’information', () => {
       });
     });
   });
+
+  it('permet de désactiver un groupe complet, filtrer par état et prévisualiser le texte mobile FR/MG', async () => {
+    const user = userEvent.setup();
+    vi.mocked(systemService.getInfoBannerConfig).mockResolvedValue({
+      ...BASE_CONFIG,
+      placements: { proverbe: false, conte: true, 'courses:catalog': true },
+      items: BASE_CONFIG.items.map((item) =>
+        item.key === 'proverbe' ? { ...item, enabled: false } : item,
+      ),
+      activeCount: 2,
+    });
+    vi.mocked(systemService.updateInfoBannerConfig).mockResolvedValue({
+      ...BASE_CONFIG,
+      placements: { proverbe: false, conte: false, 'courses:catalog': true },
+      items: BASE_CONFIG.items.map((item) =>
+        item.group === 'heritage' ? { ...item, enabled: false } : item,
+      ),
+      activeCount: 1,
+    });
+
+    renderWithProviders(<InfoBannersAdminPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Proverbes & Sagesses')).toBeInTheDocument();
+    });
+
+    // Filtrer uniquement les bandeaux désactivés
+    await user.click(screen.getByRole('button', { name: /^Désactivés$/i }));
+    expect(screen.getByText('Proverbes & Sagesses')).toBeInTheDocument();
+    expect(screen.queryByText('Contes & Légendes')).not.toBeInTheDocument();
+
+    // Remettre tous les états
+    await user.click(screen.getByRole('button', { name: /^Tous états$/i }));
+    expect(screen.getByText('Contes & Légendes')).toBeInTheDocument();
+
+    // Tout activer / désactiver sur le groupe Culture (ici 1 actif sur 2 -> bouton "Tout activer")
+    const groupButtons = screen.getAllByRole('button', { name: /Tout activer/i });
+    await user.click(groupButtons[groupButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(systemService.updateInfoBannerConfig).toHaveBeenCalledWith({
+        placements: { proverbe: true, conte: true },
+      });
+    });
+
+    // Aperçu mobile bilingue
+    const previewButtons = screen.getAllByRole('button', { name: /Aperçu mobile/i });
+    await user.click(previewButtons[0]);
+
+    expect(screen.getByText('Authenticité des textes & Traductions')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Malagasy/i }));
+    expect(
+      screen.getByText('Fanamarihana momba ny fihaviana sy ny dikan-teny'),
+    ).toBeInTheDocument();
+  });
 });

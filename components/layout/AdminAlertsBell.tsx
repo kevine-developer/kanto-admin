@@ -4,14 +4,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Bell,
-  Flag,
-  FileText,
-  Copy,
-  ExternalLink,
-  CheckCircle,
   RefreshCw,
-  ShieldAlert,
-  WifiOff,
 } from 'lucide-react';
 import { fetchApi } from '@/lib/api-client';
 import { useSession } from '@/lib/auth-client';
@@ -121,36 +114,23 @@ export function AdminAlertsBell() {
     return true;
   });
 
-  const getAlertIcon = (type: string, priority: string) => {
-    if (priority === 'critical' || type === 'FLAGGED_CONTENT') {
-      return <ShieldAlert size={15} className="text-red-500 shrink-0" />;
-    }
-    if (type === 'REPORT_PENDING') {
-      return <Flag size={15} className="text-amber-500 shrink-0" />;
-    }
-    if (type === 'DUPLICATE_DISPUTE') {
-      return <Copy size={15} className="text-purple-500 shrink-0" />;
-    }
-    return <FileText size={15} className="text-blue-500 shrink-0" />;
-  };
-
   const getPriorityBadge = (priority: string) => {
     switch (priority) {
       case 'critical':
         return (
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/10 text-red-500 border border-red-500/20">
+          <span className="text-[10px] font-semibold text-red-600 dark:text-red-400 shrink-0">
             Critique
           </span>
         );
       case 'high':
         return (
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/20">
+          <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
             Urgente
           </span>
         );
       default:
         return (
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/10 text-blue-500 border border-blue-500/20">
+          <span className="text-[10px] font-medium text-[var(--text-muted)] shrink-0">
             À traiter
           </span>
         );
@@ -159,20 +139,22 @@ export function AdminAlertsBell() {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      {/* Bouton Cloche avec badge de comptage */}
+      {/* Bouton Cloche avec compteur discret */}
       <button
+        type="button"
         onClick={() => {
           setIsOpen(!isOpen);
           if (!isOpen) void loadAlerts(true);
         }}
         title="Centre d'alertes & modération"
-        className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--card-hover)] text-[var(--text-subtle)] hover:text-[var(--foreground)] relative"
+        aria-label="Centre d'alertes & modération"
+        className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--card-hover)] text-[var(--text-muted)] hover:text-[var(--foreground)] relative"
       >
         <Bell size={16} />
         {totalCount > 0 && (
           <span
-            className={`absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center text-white shadow-sm ${
-              criticalCount > 0 ? 'bg-red-500 animate-pulse' : 'bg-[var(--accent)]'
+            className={`absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-semibold flex items-center justify-center text-[#FAF9F6] ${
+              criticalCount > 0 ? 'bg-[#8B2519]' : 'bg-[var(--accent)]'
             }`}
           >
             {totalCount > 99 ? '99+' : totalCount}
@@ -180,25 +162,27 @@ export function AdminAlertsBell() {
         )}
       </button>
 
-      {/* Panneau déroulant */}
+      {/* Panneau déroulant sobre */}
       {isOpen && (
         <div
-          className="absolute right-0 mt-2 w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--card-border)] bg-[var(--card)] shadow-2xl z-50 overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150"
-          style={{ backdropFilter: 'blur(20px)' }}
+          className="absolute right-0 mt-2 w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--card-border)] bg-[var(--card)] z-50 overflow-hidden flex flex-col"
+          style={{ boxShadow: 'var(--shadow-lg)' }}
         >
-          {/* Header du panneau */}
-          <div className="px-4 py-3 border-b border-[var(--card-border)] flex items-center justify-between bg-[var(--card-hover)]/30">
+          {/* En-tête du panneau */}
+          <div className="px-4 py-3 border-b border-[var(--card-border)] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold tracking-tight text-[var(--foreground)]">
-                Alertes & Modération
+              <span className="text-xs font-semibold tracking-tight text-[var(--foreground)]">
+                Alertes &amp; Modération
               </span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)]/10 text-[var(--accent)]">
-                {totalCount} en attente
+              <span className="text-[11px] text-[var(--text-muted)]">
+                · {totalCount}
               </span>
             </div>
             <button
+              type="button"
               onClick={() => void loadAlerts()}
               title="Rafraîchir les alertes"
+              aria-label="Rafraîchir les alertes"
               disabled={isLoading}
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--foreground)] hover:bg-[var(--card-hover)] transition-colors cursor-pointer"
             >
@@ -206,11 +190,12 @@ export function AdminAlertsBell() {
             </button>
           </div>
 
-          {/* Filtres par catégorie */}
-          <div className="flex items-center gap-1 px-3 py-2 border-b border-[var(--card-border)] bg-[var(--background)]/50 text-[11px] overflow-x-auto">
+          {/* Filtres sobre par catégorie */}
+          <div className="flex items-center gap-1 px-3 py-2 border-b border-[var(--card-border)] text-[11px] overflow-x-auto">
             <button
+              type="button"
               onClick={() => setFilter('all')}
-              className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
                 filter === 'all'
                   ? 'bg-[var(--card-hover)] text-[var(--foreground)] font-semibold'
                   : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
@@ -220,32 +205,35 @@ export function AdminAlertsBell() {
             </button>
             {criticalCount > 0 && (
               <button
+                type="button"
                 onClick={() => setFilter('critical')}
-                className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
                   filter === 'critical'
-                    ? 'bg-red-500/10 text-red-500 font-semibold'
-                    : 'text-[var(--text-muted)] hover:text-red-500'
+                    ? 'bg-[var(--card-hover)] text-red-600 dark:text-red-400 font-semibold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
                 }`}
               >
                 Critiques ({criticalCount})
               </button>
             )}
             <button
+              type="button"
               onClick={() => setFilter('reports')}
-              className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
                 filter === 'reports'
-                  ? 'bg-amber-500/10 text-amber-500 font-semibold'
-                  : 'text-[var(--text-muted)] hover:text-amber-500'
+                  ? 'bg-[var(--card-hover)] text-[var(--foreground)] font-semibold'
+                  : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
               }`}
             >
               Signalements ({data?.pendingReportsCount || 0})
             </button>
             <button
+              type="button"
               onClick={() => setFilter('contributions')}
-              className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
                 filter === 'contributions'
-                  ? 'bg-blue-500/10 text-blue-500 font-semibold'
-                  : 'text-[var(--text-muted)] hover:text-blue-500'
+                  ? 'bg-[var(--card-hover)] text-[var(--foreground)] font-semibold'
+                  : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
               }`}
             >
               Propositions ({data?.pendingContributionsCount || 0})
@@ -253,31 +241,29 @@ export function AdminAlertsBell() {
           </div>
 
           {/* Liste des alertes */}
-          <div className="max-h-[380px] overflow-y-auto divide-y divide-[var(--card-border)]">
+          <div className="max-h-[360px] overflow-y-auto divide-y divide-[var(--card-border)]">
             {hasConnectionError && !data ? (
               <div className="py-8 px-4 text-center">
-                <WifiOff size={26} className="mx-auto text-amber-500 mb-2 opacity-80" />
                 <p className="text-xs font-semibold text-[var(--foreground)]">
                   Serveur Kanto non joignable
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)] mt-1 max-w-[260px] mx-auto">
-                  Impossible de charger les alertes. Vérifiez que le backend NestJS est en cours d&apos;exécution.
+                  Impossible de charger les alertes. Vérifiez que le backend NestJS est démarré.
                 </p>
                 <button
                   type="button"
                   onClick={() => void loadAlerts(false)}
-                  className="mt-3 px-3 py-1 text-xs font-medium bg-[var(--card-hover)] hover:bg-[var(--card-border)] rounded-md text-[var(--foreground)] transition cursor-pointer"
+                  className="mt-3 px-3 py-1.5 text-xs font-medium border border-[var(--card-border)] hover:bg-[var(--card-hover)] rounded-md text-[var(--foreground)] transition cursor-pointer"
                 >
                   Réessayer
                 </button>
               </div>
             ) : filteredAlerts.length === 0 ? (
               <div className="py-8 px-4 text-center">
-                <CheckCircle size={28} className="mx-auto text-emerald-500 mb-2 opacity-80" />
                 <p className="text-xs font-semibold text-[var(--foreground)]">
                   Aucune alerte en attente
                 </p>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                <p className="text-[11px] text-[var(--text-muted)] mt-1">
                   Toutes les propositions et signalements sont traités.
                 </p>
               </div>
@@ -294,36 +280,30 @@ export function AdminAlertsBell() {
                 return (
                   <div
                     key={alert.id}
-                    className={`p-3 transition-colors hover:bg-[var(--card-hover)] flex flex-col gap-1.5 ${
-                      isDismissed ? 'opacity-60 bg-[var(--background)]/30' : ''
+                    className={`p-3.5 transition-colors hover:bg-[var(--card-hover)] flex flex-col gap-1.5 ${
+                      isDismissed ? 'opacity-60' : ''
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {getAlertIcon(alert.type, alert.priority)}
-                        <span className="text-xs font-semibold text-[var(--foreground)] truncate">
-                          {alert.title}
-                        </span>
-                      </div>
+                      <span className="text-xs font-semibold text-[var(--foreground)] truncate">
+                        {alert.title}
+                      </span>
                       {getPriorityBadge(alert.priority)}
                     </div>
 
-                    <p className="text-[11px] text-[var(--text-subtle)] line-clamp-2 leading-relaxed">
+                    <p className="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-relaxed">
                       {alert.description}
                     </p>
 
-                    <div className="flex items-center justify-between pt-1 text-[10px] text-[var(--text-muted)]">
+                    <div className="flex items-center justify-between pt-1 text-[10.5px] text-[var(--text-subtle)]">
                       <span>{dateStr}</span>
-                      <div className="flex items-center gap-2">
-                        <Link
-                          href={alert.targetRoute}
-                          onClick={() => setIsOpen(false)}
-                          className="flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline"
-                        >
-                          Examiner
-                          <ExternalLink size={10} />
-                        </Link>
-                      </div>
+                      <Link
+                        href={alert.targetRoute}
+                        onClick={() => setIsOpen(false)}
+                        className="font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        Examiner →
+                      </Link>
                     </div>
                   </div>
                 );
@@ -331,14 +311,14 @@ export function AdminAlertsBell() {
             )}
           </div>
 
-          {/* Footer du panneau */}
-          <div className="p-2 border-t border-[var(--card-border)] bg-[var(--card-hover)]/20 text-center">
+          {/* Pied du panneau */}
+          <div className="px-4 py-2.5 border-t border-[var(--card-border)] text-center">
             <Link
               href="/contributions"
               onClick={() => setIsOpen(false)}
-              className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--foreground)] transition-colors"
+              className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--foreground)] transition-colors"
             >
-              Accéder à l&apos;espace de modération complet &rarr;
+              Ouvrir la file de modération →
             </Link>
           </div>
         </div>

@@ -1,8 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Copy, Loader2, Search } from 'lucide-react';
 import { AdminShell } from '@/components/layout/AdminShell';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { Pagination } from '@/components/ui/Pagination';
 import { useToast } from '@/lib/hooks/useToast';
 import {
   emailsService,
@@ -11,186 +16,235 @@ import {
   EmailDeliveryStatus,
   EmailSuppressionItem,
 } from '@/services/emails.service';
-import {
-  Mail,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  XCircle,
-  ShieldAlert,
-  Search,
-  RotateCcw,
-  Copy,
-  Send,
-  Trash2,
-  Loader2,
-  ShieldCheck,
-  Ban,
-  X,
-} from 'lucide-react';
 
-const STATUS_CONFIG: Record<
+type EmailsTab = 'history' | 'suppressions';
+type PeriodFilter = 'ALL' | 'TODAY' | '7D' | '30D';
+
+const STATUS_META: Record<
   EmailDeliveryStatus,
-  { label: string; bg: string; text: string; border: string; icon: React.ElementType }
+  { label: string; tone: 'accent' | 'danger' | 'warning' | 'neutral' }
 > = {
-  PENDING: {
-    label: 'En attente',
-    bg: 'bg-zinc-500/10',
-    text: 'text-zinc-600 dark:text-zinc-400',
-    border: 'border-zinc-500/20',
-    icon: Clock,
-  },
-  ACCEPTED: {
-    label: 'Accepté Resend',
-    bg: 'bg-blue-500/10',
-    text: 'text-blue-600 dark:text-blue-400',
-    border: 'border-blue-500/25',
-    icon: Send,
-  },
-  SENT: {
-    label: 'Expédié',
-    bg: 'bg-indigo-500/10',
-    text: 'text-indigo-600 dark:text-indigo-400',
-    border: 'border-indigo-500/25',
-    icon: Send,
-  },
-  DELIVERED: {
-    label: 'Livré',
-    bg: 'bg-emerald-500/10',
-    text: 'text-emerald-600 dark:text-emerald-400',
-    border: 'border-emerald-500/25',
-    icon: CheckCircle2,
-  },
-  DELIVERY_DELAYED: {
-    label: 'Retardé',
-    bg: 'bg-amber-500/10',
-    text: 'text-amber-600 dark:text-amber-400',
-    border: 'border-amber-500/25',
-    icon: Clock,
-  },
-  BOUNCED: {
-    label: 'Rebond / Rejeté',
-    bg: 'bg-rose-500/10',
-    text: 'text-rose-600 dark:text-rose-400',
-    border: 'border-rose-500/25',
-    icon: AlertTriangle,
-  },
-  COMPLAINED: {
-    label: 'Plainte Spam',
-    bg: 'bg-purple-500/10',
-    text: 'text-purple-600 dark:text-purple-400',
-    border: 'border-purple-500/25',
-    icon: ShieldAlert,
-  },
-  FAILED: {
-    label: 'Échec',
-    bg: 'bg-red-500/10',
-    text: 'text-red-600 dark:text-red-400',
-    border: 'border-red-500/25',
-    icon: XCircle,
-  },
+  PENDING: { label: 'En attente', tone: 'neutral' },
+  ACCEPTED: { label: 'Accepté Resend', tone: 'neutral' },
+  SENT: { label: 'Expédié', tone: 'neutral' },
+  DELIVERED: { label: 'Livré', tone: 'accent' },
+  DELIVERY_DELAYED: { label: 'Retardé', tone: 'warning' },
+  BOUNCED: { label: 'Rebond / Rejeté', tone: 'danger' },
+  COMPLAINED: { label: 'Plainte spam', tone: 'danger' },
+  FAILED: { label: 'Échec', tone: 'danger' },
 };
 
 const TEMPLATE_LABELS: Record<string, string> = {
   WELCOME: 'Bienvenue',
-  VERIFICATION: 'Vérification',
+  VERIFICATION: 'Vérification e-mail',
   PASSWORD_RESET: 'Mot de passe oublié',
   SECURITY_CHANGE: 'Sécurité du compte',
-  BETA_TESTER_REGISTRATION: 'Bêta : Candidature',
-  BETA_TESTER_INVITATION: 'Bêta : Invitation',
+  BETA_TESTER_REGISTRATION: 'Bêta — Candidature',
+  BETA_TESTER_INVITATION: 'Bêta — Invitation',
   CONTRIBUTION_APPROVED: 'Contribution publiée',
   CONTRIBUTION_STATUS_UPDATE: 'Statut contribution',
   MODERATION_ALERT: 'Alerte modération',
-  VIP_GRANTED: '👑 VIP : Attribution',
-  VIP_EXTENDED: '🎉 VIP : Prolongation',
-  VIP_EXPIRING_SOON: '⏳ VIP : Expiration imminente',
-  VIP_EXPIRED: 'VIP : Expiré',
-  USER_BANNED: '🚫 Compte suspendu',
-  USER_UNBANNED: '✅ Compte réactivé',
+  VIP_GRANTED: 'VIP — Attribution',
+  VIP_EXTENDED: 'VIP — Prolongation',
+  VIP_EXPIRING_SOON: 'VIP — Expiration imminente',
+  VIP_EXPIRED: 'VIP — Expiré',
+  USER_BANNED: 'Compte suspendu',
+  USER_UNBANNED: 'Compte réactivé',
   ACCOUNT_DELETION: 'Suppression RGPD',
   TRANSACTIONAL: 'Transactionnel',
 };
 
+const SUPPRESSION_REASON_LABELS: Record<string, string> = {
+  BOUNCE_PERMANENT: 'Rebond permanent (Hard Bounce)',
+  COMPLAINT: 'Plainte pour spam',
+};
+
+const INITIAL_STATS: EmailStats = {
+  total: 0,
+  statusCounts: {
+    pending: 0,
+    accepted: 0,
+    sent: 0,
+    delivered: 0,
+    delayed: 0,
+    bounced: 0,
+    complained: 0,
+    failed: 0,
+  },
+  suppressionsCount: 0,
+  deliveryRate: 100,
+  bounceRate: 0,
+};
+
+function getStatusClasses(tone: 'accent' | 'danger' | 'warning' | 'neutral'): string {
+  if (tone === 'accent') {
+    return 'bg-[var(--accent-light)] text-[var(--accent-text)] border-[var(--accent-border)]';
+  }
+  if (tone === 'danger') {
+    return 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/25';
+  }
+  if (tone === 'warning') {
+    return 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25';
+  }
+  return 'bg-[var(--input-bg)] text-[var(--foreground)] border-[var(--card-border)]';
+}
+
+function getDateRangeFromPeriod(period: PeriodFilter): { startDate?: string; endDate?: string } {
+  if (period === 'ALL') return {};
+  const now = new Date();
+  const start = new Date(now);
+  if (period === 'TODAY') {
+    start.setHours(0, 0, 0, 0);
+  } else if (period === '7D') {
+    start.setDate(start.getDate() - 7);
+  } else if (period === '30D') {
+    start.setDate(start.getDate() - 30);
+  }
+  return {
+    startDate: start.toISOString(),
+    endDate: now.toISOString(),
+  };
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function canRetryEmail(log: EmailLogItem): boolean {
+  return (
+    log.status === 'FAILED' ||
+    (log.status === 'BOUNCED' && log.bounceType === 'Transient')
+  );
+}
+
 export default function EmailsAdminPage() {
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<'history' | 'suppressions'>('history');
+  const toastRef = useRef(toast);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
 
+  const [activeTab, setActiveTab] = useState<EmailsTab>('history');
 
-  // État de l'historique
+  // Métriques globales Resend
+  const [stats, setStats] = useState<EmailStats>(INITIAL_STATS);
+
+  // Historique des e-mails
   const [emails, setEmails] = useState<EmailLogItem[]>([]);
-  const [stats, setStats] = useState<EmailStats>({
-    total: 0,
-    statusCounts: {
-      pending: 0,
-      accepted: 0,
-      sent: 0,
-      delivered: 0,
-      delayed: 0,
-      bounced: 0,
-      complained: 0,
-      failed: 0,
-    },
-    suppressionsCount: 0,
-    deliveryRate: 100,
-    bounceRate: 0,
-  });
   const [isLoading, setIsLoading] = useState(true);
+  const [emailsError, setEmailsError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [searchDebounced, setSearchDebounced] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<EmailDeliveryStatus | 'ALL'>('ALL');
   const [selectedTemplate, setSelectedTemplate] = useState<string>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
   const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
-  // État des suppressions
+  // Liste d'exclusion / suppressions
   const [suppressions, setSuppressions] = useState<EmailSuppressionItem[]>([]);
-  const [suppressionSearch, setSuppressionSearch] = useState('');
   const [isSuppressionsLoading, setIsSuppressionsLoading] = useState(false);
+  const [suppressionsError, setSuppressionsError] = useState<string | null>(null);
+  const [suppressionSearch, setSuppressionSearch] = useState('');
+  const [suppressionSearchDebounced, setSuppressionSearchDebounced] = useState('');
+  const [suppressionPage, setSuppressionPage] = useState(1);
+  const [suppressionTotal, setSuppressionTotal] = useState(0);
+  const [suppressionTotalPages, setSuppressionTotalPages] = useState(1);
+  const [removeTargetEmail, setRemoveTargetEmail] = useState<string | null>(null);
+  const [isRemovingSuppression, setIsRemovingSuppression] = useState(false);
 
-  // Modale de détail
+  // Détail & relance
   const [detailEmail, setDetailEmail] = useState<EmailLogItem | null>(null);
+  const [isDetailLoading, setIsDetailLoading] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
-  // Chargement des données d'emails
+  // Debounce recherches
+  useEffect(() => {
+    if (search === searchDebounced) return;
+    const timer = setTimeout(() => {
+      setSearchDebounced(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, searchDebounced]);
+
+  useEffect(() => {
+    if (suppressionSearch === suppressionSearchDebounced) return;
+    const timer = setTimeout(() => {
+      setSuppressionSearchDebounced(suppressionSearch);
+      setSuppressionPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [suppressionSearch, suppressionSearchDebounced]);
+
+  const loadStats = useCallback(async () => {
+    try {
+      const statsData = await emailsService.getEmailStats();
+      if (statsData) setStats(statsData);
+    } catch {
+      // Erreur remontée via les flux principaux si nécessaire
+    }
+  }, []);
+
   const loadEmails = useCallback(async () => {
     setIsLoading(true);
+    setEmailsError(null);
     try {
-      const [emailData, statsData] = await Promise.all([
-        emailsService.getEmails({
-          status: selectedStatus,
-          templateType: selectedTemplate,
-          search: search.trim() || undefined,
-          page,
-          limit: 20,
-        }),
-        emailsService.getEmailStats(),
-      ]);
+      const { startDate, endDate } = getDateRangeFromPeriod(periodFilter);
+      const emailData = await emailsService.getEmails({
+        status: selectedStatus,
+        templateType: selectedTemplate,
+        search: searchDebounced.trim() || undefined,
+        startDate,
+        endDate,
+        page,
+        limit: 20,
+      });
 
-      setEmails(emailData.items);
-      setTotalPages(emailData.pagination.totalPages);
-      setStats(statsData);
+      setEmails(emailData?.items || []);
+      setTotalCount(emailData?.pagination?.total ?? emailData?.items?.length ?? 0);
+      setTotalPages(emailData?.pagination?.totalPages || 1);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Impossible de charger les e-mails.';
-      toast.error(msg);
+      setEmailsError(msg);
+      toastRef.current.error(msg);
     } finally {
       setIsLoading(false);
     }
-  }, [selectedStatus, selectedTemplate, search, page, toast]);
+  }, [page, periodFilter, searchDebounced, selectedStatus, selectedTemplate]);
 
-  // Chargement des suppressions
   const loadSuppressions = useCallback(async () => {
     setIsSuppressionsLoading(true);
+    setSuppressionsError(null);
     try {
       const data = await emailsService.getSuppressions({
-        search: suppressionSearch.trim() || undefined,
+        search: suppressionSearchDebounced.trim() || undefined,
+        page: suppressionPage,
+        limit: 20,
       });
-      setSuppressions(data.items);
+      setSuppressions(data?.items || []);
+      setSuppressionTotal(data?.pagination?.total ?? data?.items?.length ?? 0);
+      setSuppressionTotalPages(data?.pagination?.totalPages || 1);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Impossible de charger la liste d’exclusion.';
-      toast.error(msg);
+      const msg =
+        err instanceof Error ? err.message : 'Impossible de charger la liste d’exclusion.';
+      setSuppressionsError(msg);
+      toastRef.current.error(msg);
     } finally {
       setIsSuppressionsLoading(false);
     }
-  }, [suppressionSearch, toast]);
+  }, [suppressionPage, suppressionSearchDebounced]);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
 
   useEffect(() => {
     if (activeTab === 'history') {
@@ -200,637 +254,809 @@ export default function EmailsAdminPage() {
     }
   }, [activeTab, loadEmails, loadSuppressions]);
 
-  // Relance manuelle sécurisée
+  const handleRefresh = async () => {
+    await Promise.all([
+      loadStats(),
+      activeTab === 'history' ? loadEmails() : loadSuppressions(),
+    ]);
+  };
+
+  const handleOpenDetail = async (log: EmailLogItem) => {
+    setDetailEmail(log);
+    try {
+      setIsDetailLoading(true);
+      const full = await emailsService.getEmailDetail(log.id);
+      if (full) setDetailEmail(full);
+    } catch {
+      // Conserve l'aperçu issu de la liste si l'appel de détail échoue
+    } finally {
+      setIsDetailLoading(false);
+    }
+  };
+
   const handleRetry = async (log: EmailLogItem) => {
     if (log.status === 'DELIVERED') {
-      toast.error('Ce message est déjà accusé comme livré.');
+      toast.error('Ce message est déjà indiqué comme livré.');
       return;
     }
 
     setRetryingId(log.id);
     try {
       await emailsService.retryEmail(log.id);
-      toast.success(`Relance programmée avec succès vers ${log.recipient}.`);
-      await loadEmails();
+      toast.success(`Relance programmée vers ${log.recipient}.`);
+      await Promise.all([loadEmails(), loadStats()]);
       if (detailEmail?.id === log.id) {
         const updated = await emailsService.getEmailDetail(log.id);
         setDetailEmail(updated);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Échec de la relance.';
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : 'Échec de la relance.');
     } finally {
       setRetryingId(null);
     }
   };
 
-  // Suppression d'exclusion
-  const handleRemoveSuppression = async (email: string) => {
-    if (!confirm(`Souhaitez-vous réintégrer l'adresse "${email}" pour qu'elle puisse à nouveau recevoir des e-mails ?`)) {
-      return;
-    }
-
+  const handleConfirmRemoveSuppression = async () => {
+    if (!removeTargetEmail) return;
     try {
-      await emailsService.removeSuppression(email);
-      toast.success(`L'adresse ${email} a été réintégrée avec succès.`);
-      await loadSuppressions();
-      await emailsService.getEmailStats().then(setStats).catch(() => null);
+      setIsRemovingSuppression(true);
+      await emailsService.removeSuppression(removeTargetEmail);
+      toast.success(`Adresse ${removeTargetEmail} réintégrée.`);
+      setRemoveTargetEmail(null);
+      await Promise.all([loadSuppressions(), loadStats()]);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erreur lors de la réintégration.';
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : 'Erreur lors de la réintégration.');
+    } finally {
+      setIsRemovingSuppression(false);
     }
   };
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
-    toast.success(`${label} copié dans le presse-papier.`);
+    toast.success(`${label} copié.`);
+  };
+
+  const hasHistoryFilters =
+    selectedStatus !== 'ALL' ||
+    selectedTemplate !== 'ALL' ||
+    periodFilter !== 'ALL' ||
+    search.trim().length > 0;
+
+  const handleResetHistoryFilters = () => {
+    setSelectedStatus('ALL');
+    setSelectedTemplate('ALL');
+    setPeriodFilter('ALL');
+    setSearch('');
+    setSearchDebounced('');
+    setPage(1);
   };
 
   return (
     <AdminShell>
-      <div className="space-y-6">
+      <div className="w-full space-y-5 pb-10">
         <PageHeader
           title="E-mails Transactionnels"
           description="Supervision de la délivrabilité Resend, traçabilité des envois et protection de la réputation du domaine."
           actions={
-            <button
-              onClick={() => (activeTab === 'history' ? loadEmails() : loadSuppressions())}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
               disabled={isLoading || isSuppressionsLoading}
-              className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition"
             >
-              <RotateCcw className={`w-3.5 h-3.5 ${isLoading || isSuppressionsLoading ? 'animate-spin' : ''}`} />
               Actualiser
-            </button>
+            </Button>
           }
         />
 
-
-        {/* Cartes de métriques de délivrabilité */}
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
-          <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 shadow-sm">
-            <div className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Total e-mails</div>
-            <div className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1">{stats.total}</div>
-            <div className="text-[11px] text-zinc-400 mt-0.5">Historique complet</div>
-          </div>
-
-          <div className="p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 shadow-sm">
-            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Taux de livraison
-            </div>
-            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-300 mt-1">
+        {/* 4 KPIs synthétiques responsive */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+            <div className="text-[11px] text-[var(--text-muted)]">Taux de livraison</div>
+            <div className="text-lg font-semibold font-mono text-[var(--accent-text)] mt-0.5">
               {stats.deliveryRate}%
             </div>
-            <div className="text-[11px] text-emerald-600/70 mt-0.5">
-              {stats.statusCounts.delivered} livrés avec succès
+            <div className="text-[11px] text-[var(--text-subtle)] mt-0.5">
+              {stats.statusCounts.delivered} livré(s) sur {stats.total}
             </div>
           </div>
 
-          <div className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/5 shadow-sm">
-            <div className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wider flex items-center gap-1">
-              <Send className="w-3.5 h-3.5" /> Acceptés Resend
-            </div>
-            <div className="text-2xl font-bold text-blue-600 dark:text-blue-300 mt-1">
+          <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+            <div className="text-[11px] text-[var(--text-muted)]">En cours &amp; Expédiés</div>
+            <div className="text-lg font-semibold font-mono text-[var(--foreground)] mt-0.5">
               {stats.statusCounts.accepted + stats.statusCounts.sent}
             </div>
-            <div className="text-[11px] text-blue-600/70 mt-0.5">Pris en charge par le fournisseur</div>
+            <div className="text-[11px] text-[var(--text-subtle)] mt-0.5">
+              {stats.statusCounts.pending} en attente · {stats.statusCounts.delayed} retardé(s)
+            </div>
           </div>
 
-          <div className="p-4 rounded-xl border border-rose-500/20 bg-rose-500/5 shadow-sm">
-            <div className="text-xs font-semibold text-rose-700 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" /> Rejets / Bounces
+          <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+            <div className="text-[11px] text-[var(--text-muted)]">Rejets &amp; Échecs</div>
+            <div
+              className={`text-lg font-semibold font-mono mt-0.5 ${
+                stats.statusCounts.bounced + stats.statusCounts.failed > 0
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-[var(--foreground)]'
+              }`}
+            >
+              {stats.statusCounts.bounced + stats.statusCounts.failed}
             </div>
-            <div className="text-2xl font-bold text-rose-600 dark:text-rose-300 mt-1">
-              {stats.statusCounts.bounced}
+            <div className="text-[11px] text-[var(--text-subtle)] mt-0.5">
+              Taux de rebond : {stats.bounceRate}%
             </div>
-            <div className="text-[11px] text-rose-600/70 mt-0.5">Taux de rebond : {stats.bounceRate}%</div>
           </div>
 
-          <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/5 shadow-sm">
-            <div className="text-xs font-semibold text-red-700 dark:text-red-400 uppercase tracking-wider flex items-center gap-1">
-              <XCircle className="w-3.5 h-3.5" /> En échec
-            </div>
-            <div className="text-2xl font-bold text-red-600 dark:text-red-300 mt-1">
-              {stats.statusCounts.failed}
-            </div>
-            <div className="text-[11px] text-red-600/70 mt-0.5">Relançables manuellement</div>
-          </div>
-
-          <div className="p-4 rounded-xl border border-purple-500/20 bg-purple-500/5 shadow-sm">
-            <div className="text-xs font-semibold text-purple-700 dark:text-purple-400 uppercase tracking-wider flex items-center gap-1">
-              <Ban className="w-3.5 h-3.5" /> Exclusions
-            </div>
-            <div className="text-2xl font-bold text-purple-600 dark:text-purple-300 mt-1">
+          <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+            <div className="text-[11px] text-[var(--text-muted)]">Liste d’exclusion</div>
+            <div className="text-lg font-semibold font-mono text-[var(--foreground)] mt-0.5">
               {stats.suppressionsCount}
             </div>
-            <div className="text-[11px] text-purple-600/70 mt-0.5">Adresses bloquées</div>
+            <div className="text-[11px] text-[var(--text-subtle)] mt-0.5">
+              {stats.statusCounts.complained} plainte(s) spam
+            </div>
           </div>
         </div>
 
-        {/* Navigation par onglets */}
-        <div className="flex border-b border-zinc-200 dark:border-zinc-800 space-x-6">
-          <button
-            onClick={() => setActiveTab('history')}
-            className={`pb-3 text-sm font-semibold transition flex items-center gap-2 border-b-2 ${
-              activeTab === 'history'
-                ? 'border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
-            }`}
+        {/* Navigation par onglets accessible */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--card-border)] pb-3">
+          <div
+            role="tablist"
+            aria-label="Vues des e-mails transactionnels"
+            className="inline-flex items-center p-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] gap-1 self-start"
           >
-            <Mail className="w-4 h-4" />
-            Historique des messages ({stats.total})
-          </button>
-          <button
-            onClick={() => setActiveTab('suppressions')}
-            className={`pb-3 text-sm font-semibold transition flex items-center gap-2 border-b-2 ${
-              activeTab === 'suppressions'
-                ? 'border-purple-600 text-purple-700 dark:border-purple-400 dark:text-purple-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300'
-            }`}
-          >
-            <Ban className="w-4 h-4" />
-            Liste d’exclusion & Rejetés ({stats.suppressionsCount})
-          </button>
+            <button
+              id="tab-emails-history"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'history'}
+              aria-controls="panel-emails-history"
+              onClick={() => setActiveTab('history')}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer flex items-center gap-2 ${
+                activeTab === 'history'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <span>Historique des envois</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                  activeTab === 'history'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[var(--input-bg)] text-[var(--text-muted)]'
+                }`}
+              >
+                {stats.total}
+              </span>
+            </button>
+
+            <button
+              id="tab-emails-suppressions"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'suppressions'}
+              aria-controls="panel-emails-suppressions"
+              onClick={() => setActiveTab('suppressions')}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer flex items-center gap-2 ${
+                activeTab === 'suppressions'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <span>Liste d’exclusion</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                  activeTab === 'suppressions'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[var(--input-bg)] text-[var(--text-muted)]'
+                }`}
+              >
+                {stats.suppressionsCount}
+              </span>
+            </button>
+          </div>
+
+          <p className="text-[11px] text-[var(--text-muted)]">
+            {activeTab === 'history'
+              ? 'Suivi temps réel des webhooks Resend et relance des échecs.'
+              : 'Adresses écartées en amont après rebond permanent ou plainte spam.'}
+          </p>
         </div>
 
-        {/* ONGLET 1 : HISTORIQUE DES MESSAGES */}
+        {/* ── ONGLET 1 : HISTORIQUE DES ENVOIS ─────────────────────────────── */}
         {activeTab === 'history' && (
-          <div className="space-y-4">
-            {/* Barre de filtres */}
-            <div className="flex flex-col md:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <div
+            id="panel-emails-history"
+            role="tabpanel"
+            aria-labelledby="tab-emails-history"
+            className="space-y-4"
+          >
+            {/* Filtres */}
+            <div className="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_180px_190px_150px_auto] gap-2.5 items-center">
+              <div className="relative">
+                <Search
+                  size={14}
+                  aria-hidden="true"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]"
+                />
                 <input
-                  type="text"
-                  placeholder="Rechercher par destinataire, objet ou identifiant Resend..."
+                  type="search"
+                  aria-label="Rechercher un e-mail par destinataire, objet ou ID Resend"
+                  placeholder="Destinataire, objet ou ID Resend…"
                   value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] placeholder-[var(--text-subtle)] focus:outline-none focus:border-[var(--accent)]"
                 />
               </div>
 
-              {/* Filtre Statut */}
               <select
+                aria-label="Filtrer par statut Resend"
                 value={selectedStatus}
                 onChange={(e) => {
                   setSelectedStatus(e.target.value as EmailDeliveryStatus | 'ALL');
                   setPage(1);
                 }}
-                className="px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
               >
-                <option value="ALL">Tous les statuts</option>
-                <option value="PENDING">En attente (PENDING)</option>
-                <option value="ACCEPTED">Accepté par Resend</option>
-                <option value="SENT">Expédié (SENT)</option>
-                <option value="DELIVERED">Livré (DELIVERED)</option>
-                <option value="DELIVERY_DELAYED">Retardé</option>
-                <option value="BOUNCED">Rebond / Rejeté</option>
-                <option value="COMPLAINED">Plainte pour spam</option>
-                <option value="FAILED">En échec (FAILED)</option>
+                <option value="ALL">Tous statuts</option>
+                {Object.entries(STATUS_META).map(([key, meta]) => (
+                  <option key={key} value={key}>
+                    {meta.label}
+                  </option>
+                ))}
               </select>
 
-              {/* Filtre Modèle */}
               <select
+                aria-label="Filtrer par modèle d’e-mail"
                 value={selectedTemplate}
                 onChange={(e) => {
                   setSelectedTemplate(e.target.value);
                   setPage(1);
                 }}
-                className="px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
               >
-                <option value="ALL">Tous les modèles</option>
-                <option value="WELCOME">Bienvenue</option>
-                <option value="VERIFICATION">Vérification e-mail</option>
-                <option value="PASSWORD_RESET">Mot de passe oublié</option>
-                <option value="SECURITY_CHANGE">Sécurité du compte</option>
-                <option value="BETA_TESTER_REGISTRATION">Bêta : Candidature</option>
-                <option value="BETA_TESTER_INVITATION">Bêta : Invitation Play</option>
-                <option value="CONTRIBUTION_APPROVED">Contribution validée</option>
-                <option value="CONTRIBUTION_STATUS_UPDATE">Statut contribution</option>
-                <option value="MODERATION_ALERT">Alerte modération</option>
-                <option value="ACCOUNT_DELETION">Suppression RGPD</option>
+                <option value="ALL">Tous modèles</option>
+                {Object.entries(TEMPLATE_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
               </select>
+
+              <select
+                aria-label="Filtrer par période"
+                value={periodFilter}
+                onChange={(e) => {
+                  setPeriodFilter(e.target.value as PeriodFilter);
+                  setPage(1);
+                }}
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+              >
+                <option value="ALL">Toutes dates</option>
+                <option value="TODAY">Aujourd’hui</option>
+                <option value="7D">7 derniers jours</option>
+                <option value="30D">30 derniers jours</option>
+              </select>
+
+              {hasHistoryFilters && (
+                <Button variant="outline" size="sm" onClick={handleResetHistoryFilters}>
+                  Réinitialiser
+                </Button>
+              )}
             </div>
 
-            {/* Tableau des messages */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-zinc-50 dark:bg-zinc-800/60 border-b border-zinc-200 dark:border-zinc-800 text-zinc-500">
-                    <tr>
-                      <th className="py-3 px-4 font-semibold">Destinataire</th>
-                      <th className="py-3 px-4 font-semibold">Modèle & Objet</th>
-                      <th className="py-3 px-4 font-semibold">Statut Resend</th>
-                      <th className="py-3 px-4 font-semibold">Date & Heure</th>
-                      <th className="py-3 px-4 font-semibold text-center">Tentatives</th>
-                      <th className="py-3 px-4 font-semibold text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                    {isLoading ? (
-                      <tr>
-                        <td colSpan={6} className="py-12 text-center text-zinc-400">
-                          <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-600" />
-                          Chargement des e-mails en cours...
-                        </td>
-                      </tr>
-                    ) : emails.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-12 text-center text-zinc-400">
-                          <Mail className="w-8 h-8 mx-auto mb-2 opacity-40 text-zinc-400" />
-                          Aucun e-mail ne correspond à vos critères de recherche.
-                        </td>
-                      </tr>
-                    ) : (
-                      emails.map((log) => {
-                        const statusCfg = STATUS_CONFIG[log.status] || STATUS_CONFIG.PENDING;
-                        const StatusIcon = statusCfg.icon;
-                        const templateName = TEMPLATE_LABELS[log.templateType] || log.templateType;
+            {/* Tableau / Cartes */}
+            <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden">
+              {isLoading ? (
+                <div className="py-16 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+                  <Loader2 size={16} className="animate-spin text-[var(--accent)]" />
+                  <span>Chargement des e-mails…</span>
+                </div>
+              ) : emailsError && emails.length === 0 ? (
+                <div className="py-14 px-4 text-center space-y-2">
+                  <p className="text-xs text-red-600 dark:text-red-400">{emailsError}</p>
+                  <Button variant="outline" size="sm" onClick={loadEmails}>
+                    Réessayer
+                  </Button>
+                </div>
+              ) : emails.length === 0 ? (
+                <div className="py-16 px-4 text-center text-xs text-[var(--text-muted)]">
+                  Aucun e-mail ne correspond à ces critères.
+                </div>
+              ) : (
+                <>
+                  {/* Vue mobile (< md) */}
+                  <div className="divide-y divide-[var(--card-border)] md:hidden">
+                    {emails.map((log) => {
+                      const statusCfg = STATUS_META[log.status] || STATUS_META.PENDING;
+                      const templateName = TEMPLATE_LABELS[log.templateType] || log.templateType;
+                      return (
+                        <div key={log.id} className="p-4 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${getStatusClasses(
+                                statusCfg.tone,
+                              )}`}
+                            >
+                              {statusCfg.label}
+                            </span>
+                            <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                              {formatDateTime(log.createdAt)}
+                            </span>
+                          </div>
+                          <div className="text-xs font-semibold text-[var(--foreground)] truncate">
+                            {log.recipient}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] truncate">
+                            {templateName} · {log.subject}
+                          </div>
+                          <div className="flex items-center justify-end gap-3 pt-1">
+                            {canRetryEmail(log) && (
+                              <button
+                                type="button"
+                                disabled={retryingId === log.id}
+                                onClick={() => handleRetry(log)}
+                                className="text-xs font-semibold text-[var(--accent-text)] hover:underline cursor-pointer disabled:opacity-50"
+                              >
+                                Relancer
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenDetail(log)}
+                              className="text-xs font-semibold text-[var(--foreground)] hover:underline cursor-pointer"
+                            >
+                              Détails
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                        return (
-                          <tr
-                            key={log.id}
-                            className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors"
-                          >
-                            <td className="py-3 px-4">
-                              <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                                {log.recipient}
-                              </div>
-                              {log.recipientName && (
-                                <div className="text-[11px] text-zinc-500">{log.recipientName}</div>
-                              )}
-                              {log.resendId && (
-                                <div className="text-[10px] text-zinc-400 font-mono flex items-center gap-1 mt-0.5">
-                                  <span>{log.resendId}</span>
-                                  <button
-                                    onClick={() => copyToClipboard(log.resendId!, 'ID Resend')}
-                                    className="hover:text-zinc-600 dark:hover:text-zinc-200"
-                                    title="Copier l'ID Resend"
+                  {/* Tableau tablette & bureau (md+) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--text-muted)] font-semibold text-[11px]">
+                          <th className="px-4 py-2.5">Destinataire</th>
+                          <th className="px-4 py-2.5">Modèle &amp; Objet</th>
+                          <th className="px-4 py-2.5">Statut Resend</th>
+                          <th className="px-4 py-2.5">Date</th>
+                          <th className="px-4 py-2.5 text-center">Essais</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--card-border)]">
+                        {emails.map((log) => {
+                          const statusCfg = STATUS_META[log.status] || STATUS_META.PENDING;
+                          const templateName = TEMPLATE_LABELS[log.templateType] || log.templateType;
+
+                          return (
+                            <tr
+                              key={log.id}
+                              className="hover:bg-[var(--card-hover)] transition-colors"
+                            >
+                              <td className="px-4 py-3 align-top max-w-[220px]">
+                                <div className="font-medium text-[var(--foreground)] truncate">
+                                  {log.recipient}
+                                </div>
+                                {log.recipientName && (
+                                  <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                    {log.recipientName}
+                                  </div>
+                                )}
+                                {log.resendId && (
+                                  <div className="flex items-center gap-1 text-[10px] font-mono text-[var(--text-subtle)] mt-0.5">
+                                    <span className="truncate max-w-[140px]">{log.resendId}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => copyToClipboard(log.resendId!, 'ID Resend')}
+                                      aria-label="Copier l’identifiant Resend"
+                                      className="p-0.5 hover:text-[var(--foreground)] cursor-pointer"
+                                    >
+                                      <Copy size={11} />
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="px-4 py-3 align-top max-w-xs">
+                                <span className="inline-block px-2 py-0.5 text-[10px] font-medium rounded border border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--foreground)] mb-1">
+                                  {templateName}
+                                </span>
+                                <div
+                                  className="text-[var(--foreground)] font-medium truncate"
+                                  title={log.subject}
+                                >
+                                  {log.subject}
+                                </div>
+                                {log.errorReason && (
+                                  <div
+                                    className="text-[11px] text-red-600 dark:text-red-400 truncate mt-0.5"
+                                    title={log.errorReason}
                                   >
-                                    <Copy className="w-2.5 h-2.5" />
+                                    {log.errorReason}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="px-4 py-3 whitespace-nowrap align-top">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${getStatusClasses(
+                                    statusCfg.tone,
+                                  )}`}
+                                >
+                                  {statusCfg.label}
+                                </span>
+                                {log.bounceType && (
+                                  <div className="text-[10px] text-red-600 dark:text-red-400 mt-0.5">
+                                    {log.bounceType}
+                                    {log.bounceSubtype ? ` (${log.bounceSubtype})` : ''}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="px-4 py-3 whitespace-nowrap align-top text-[11px] font-mono text-[var(--text-muted)]">
+                                {formatDateTime(log.createdAt)}
+                              </td>
+
+                              <td className="px-4 py-3 text-center align-top font-mono font-semibold text-[var(--foreground)]">
+                                {log.attempts}
+                              </td>
+
+                              <td className="px-4 py-3 text-right align-top whitespace-nowrap">
+                                <div className="inline-flex items-center gap-2">
+                                  {canRetryEmail(log) && (
+                                    <button
+                                      type="button"
+                                      disabled={retryingId === log.id}
+                                      onClick={() => handleRetry(log)}
+                                      className="px-2 py-1 rounded text-[11px] font-semibold border border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-text)] hover:opacity-90 cursor-pointer disabled:opacity-50"
+                                    >
+                                      {retryingId === log.id ? 'Relance…' : 'Relancer'}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenDetail(log)}
+                                    className="px-2 py-1 rounded text-[11px] font-semibold text-[var(--accent-text)] hover:bg-[var(--accent-light)] cursor-pointer"
+                                  >
+                                    Détails
                                   </button>
                                 </div>
-                              )}
-                            </td>
-
-                            <td className="py-3 px-4 max-w-xs">
-                              <span className="inline-block px-1.5 py-0.5 text-[10px] font-medium rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 mb-1">
-                                {templateName}
-                              </span>
-                              <div className="text-zinc-800 dark:text-zinc-200 font-medium truncate" title={log.subject}>
-                                {log.subject}
-                              </div>
-                              {log.errorReason && (
-                                <div className="text-[11px] text-red-500 truncate mt-0.5" title={log.errorReason}>
-                                  {log.errorReason}
-                                </div>
-                              )}
-                            </td>
-
-                            <td className="py-3 px-4">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusCfg.bg} ${statusCfg.text} ${statusCfg.border}`}
-                              >
-                                <StatusIcon className="w-3 h-3" />
-                                {statusCfg.label}
-                              </span>
-                              {log.bounceType && (
-                                <div className="text-[10px] text-rose-500 font-medium mt-0.5">
-                                  {log.bounceType} ({log.bounceSubtype || 'Général'})
-                                </div>
-                              )}
-                            </td>
-
-                            <td className="py-3 px-4 text-zinc-500 text-[11px]">
-                              <div>{new Date(log.createdAt).toLocaleDateString('fr-FR')}</div>
-                              <div className="text-zinc-400">{new Date(log.createdAt).toLocaleTimeString('fr-FR')}</div>
-                            </td>
-
-                            <td className="py-3 px-4 text-center">
-                              <span className="font-semibold text-zinc-700 dark:text-zinc-300">
-                                {log.attempts}
-                              </span>
-                            </td>
-
-                            <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                              <button
-                                onClick={() => setDetailEmail(log)}
-                                className="px-2.5 py-1 text-xs rounded border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition"
-                              >
-                                Détails
-                              </button>
-
-                              {(log.status === 'FAILED' || (log.status === 'BOUNCED' && log.bounceType === 'Transient')) && (
-                                <button
-                                  onClick={() => handleRetry(log)}
-                                  disabled={retryingId === log.id}
-                                  className="px-2.5 py-1 text-xs rounded border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-medium transition inline-flex items-center gap-1"
-                                >
-                                  {retryingId === log.id ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <RotateCcw className="w-3 h-3" />
-                                  )}
-                                  Relancer
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Pagination */}
-              {totalPages > 1 && (
-                <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-500">
-                  <div>
-                    Page {page} sur {totalPages}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                  <div className="space-x-1.5">
-                    <button
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page === 1}
-                      className="px-2.5 py-1 rounded border border-zinc-200 dark:border-zinc-800 disabled:opacity-40"
-                    >
-                      Précédent
-                    </button>
-                    <button
-                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                      disabled={page === totalPages}
-                      className="px-2.5 py-1 rounded border border-zinc-200 dark:border-zinc-800 disabled:opacity-40"
-                    >
-                      Suivant
-                    </button>
+
+                  <div className="px-4 pb-4">
+                    <Pagination
+                      currentPage={page}
+                      totalPages={totalPages}
+                      totalCount={totalCount}
+                      pageSize={20}
+                      onPageChange={setPage}
+                      isLoading={isLoading}
+                      itemLabel="e-mails"
+                    />
                   </div>
-                </div>
+                </>
               )}
             </div>
           </div>
         )}
 
-        {/* ONGLET 2 : LISTE D'EXCLUSION & SUPPRESSIONS */}
+        {/* ── ONGLET 2 : LISTE D'EXCLUSION ─────────────────────────────────── */}
         {activeTab === 'suppressions' && (
-          <div className="space-y-4">
-            <div className="p-4 rounded-xl border border-purple-500/20 bg-purple-500/5 text-xs text-purple-900 dark:text-purple-300">
-              <div className="font-semibold flex items-center gap-1.5 mb-1">
-                <ShieldCheck className="w-4 h-4 text-purple-600" />
-                Protection automatique de la délivrabilité
-              </div>
-              Les adresses ci-dessous sont automatiquement exclues des envois suite à un rebond permanent (boîte inexistante) ou à une plainte pour spam signalée par le destinataire. Les messages transactionnels non critiques sont bloqués en amont pour éviter toute dégradation de réputation chez Resend.
-            </div>
+          <div
+            id="panel-emails-suppressions"
+            role="tabpanel"
+            aria-labelledby="tab-emails-suppressions"
+            className="space-y-4"
+          >
+            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <p className="text-xs text-[var(--text-muted)] max-w-2xl leading-relaxed">
+                Les adresses ci-dessous sont écartées automatiquement après un rebond permanent ou une plainte pour spam afin de préserver la réputation du domaine d’envoi sur Resend.
+              </p>
 
-            <div className="flex gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+              <div className="relative w-full md:w-72 shrink-0">
+                <Search
+                  size={14}
+                  aria-hidden="true"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]"
+                />
                 <input
-                  type="text"
-                  placeholder="Rechercher une adresse e-mail bloquée..."
+                  type="search"
+                  aria-label="Rechercher une adresse e-mail exclue"
+                  placeholder="Rechercher une adresse bloquée…"
                   value={suppressionSearch}
                   onChange={(e) => setSuppressionSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                  className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)]"
                 />
               </div>
             </div>
 
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-sm">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-zinc-50 dark:bg-zinc-800/60 border-b border-zinc-200 dark:border-zinc-800 text-zinc-500">
-                  <tr>
-                    <th className="py-3 px-4 font-semibold">Adresse e-mail</th>
-                    <th className="py-3 px-4 font-semibold">Motif d’exclusion</th>
-                    <th className="py-3 px-4 font-semibold">Détails enregistrés</th>
-                    <th className="py-3 px-4 font-semibold">Date d’exclusion</th>
-                    <th className="py-3 px-4 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                  {isSuppressionsLoading ? (
-                    <tr>
-                      <td colSpan={5} className="py-12 text-center text-zinc-400">
-                        <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-purple-600" />
-                        Chargement de la liste d’exclusion...
-                      </td>
-                    </tr>
-                  ) : suppressions.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-12 text-center text-zinc-400">
-                        <CheckCircle2 className="w-8 h-8 mx-auto mb-2 opacity-40 text-emerald-500" />
-                        Aucune adresse n’est actuellement bloquée. Excellente réputation de délivrabilité !
-                      </td>
-                    </tr>
-                  ) : (
-                    suppressions.map((item) => (
-                      <tr key={item.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition">
-                        <td className="py-3 px-4 font-mono font-medium text-zinc-900 dark:text-zinc-100">
+            <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden">
+              {isSuppressionsLoading ? (
+                <div className="py-16 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+                  <Loader2 size={16} className="animate-spin text-[var(--accent)]" />
+                  <span>Chargement de la liste d’exclusion…</span>
+                </div>
+              ) : suppressionsError && suppressions.length === 0 ? (
+                <div className="py-14 px-4 text-center space-y-2">
+                  <p className="text-xs text-red-600 dark:text-red-400">{suppressionsError}</p>
+                  <Button variant="outline" size="sm" onClick={loadSuppressions}>
+                    Réessayer
+                  </Button>
+                </div>
+              ) : suppressions.length === 0 ? (
+                <div className="py-14 px-4 text-center text-xs text-[var(--text-muted)]">
+                  Aucune adresse bloquée actuellement.
+                </div>
+              ) : (
+                <>
+                  {/* Mobile */}
+                  <div className="divide-y divide-[var(--card-border)] md:hidden">
+                    {suppressions.map((item) => (
+                      <div key={item.id} className="p-4 space-y-2">
+                        <div className="font-mono text-xs font-semibold text-[var(--foreground)]">
                           {item.email}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
-                            {item.reason === 'BOUNCE_PERMANENT'
-                              ? 'Rebond permanent (Hard Bounce)'
-                              : item.reason === 'COMPLAINT'
-                              ? 'Plainte pour spam'
-                              : item.reason}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-zinc-600 dark:text-zinc-400 max-w-sm truncate" title={item.details || ''}>
-                          {item.details || '—'}
-                        </td>
-                        <td className="py-3 px-4 text-zinc-500 text-[11px]">
-                          {new Date(item.createdAt).toLocaleDateString('fr-FR')} à{' '}
-                          {new Date(item.createdAt).toLocaleTimeString('fr-FR')}
-                        </td>
-                        <td className="py-3 px-4 text-right">
+                        </div>
+                        <div className="text-[11px] text-red-600 dark:text-red-400">
+                          {SUPPRESSION_REASON_LABELS[item.reason] || item.reason}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-1">
+                          <span>{formatDateTime(item.createdAt)}</span>
                           <button
-                            onClick={() => handleRemoveSuppression(item.email)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition"
-                            title="Réintégrer cette adresse"
+                            type="button"
+                            onClick={() => setRemoveTargetEmail(item.email)}
+                            className="font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
                           >
-                            <Trash2 className="w-3 h-3 text-red-500" />
                             Réintégrer
                           </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* MODALE DE DÉTAIL D'UN E-MAIL & TIMELINE ÉVÉNEMENTS */}
-        {detailEmail && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-              {/* Header de la modale */}
-              <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                    <Mail className="w-4 h-4 text-emerald-600" />
-                    Détails du message transactionnel
-                  </h3>
-                  <p className="text-xs text-zinc-500 mt-0.5">Identifiant : {detailEmail.id}</p>
-                </div>
-                <button
-                  onClick={() => setDetailEmail(null)}
-                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Contenu */}
-              <div className="p-6 overflow-y-auto space-y-5 text-xs">
-                {/* Résumé principal */}
-                <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800">
-                  <div>
-                    <span className="text-zinc-400 text-[11px] block">Destinataire :</span>
-                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                      {detailEmail.recipient}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-zinc-400 text-[11px] block">Expéditeur :</span>
-                    <span className="text-zinc-700 dark:text-zinc-300 font-mono text-[11px]">
-                      {detailEmail.from}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-zinc-400 text-[11px] block">Objet :</span>
-                    <span className="text-zinc-800 dark:text-zinc-200 font-medium">
-                      {detailEmail.subject}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-zinc-400 text-[11px] block">Identifiant Resend :</span>
-                    <span className="font-mono text-zinc-700 dark:text-zinc-300 flex items-center gap-1">
-                      {detailEmail.resendId || 'Non attribué'}
-                      {detailEmail.resendId && (
-                        <button
-                          onClick={() => copyToClipboard(detailEmail.resendId!, 'ID Resend')}
-                          className="hover:text-zinc-900"
-                        >
-                          <Copy className="w-3 h-3" />
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Statut & Erreur éventuelle */}
-                <div className="flex items-center justify-between p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                  <div className="flex items-center gap-2">
-                    <span className="text-zinc-500 font-medium">Statut de distribution :</span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                        STATUS_CONFIG[detailEmail.status]?.bg
-                      } ${STATUS_CONFIG[detailEmail.status]?.text} ${
-                        STATUS_CONFIG[detailEmail.status]?.border
-                      }`}
-                    >
-                      {STATUS_CONFIG[detailEmail.status]?.label}
-                    </span>
-                  </div>
-                  <div className="text-zinc-400 text-[11px]">
-                    Tentatives : {detailEmail.attempts}
-                  </div>
-                </div>
-
-                {detailEmail.errorReason && (
-                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400">
-                    <div className="font-semibold text-xs mb-0.5 flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5" /> Motif de rejet / échec :
-                    </div>
-                    <div className="text-[11px]">{detailEmail.errorReason}</div>
-                  </div>
-                )}
-
-                {/* Timeline des événements Resend */}
-                <div>
-                  <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                    Chronologie des événements de distribution
-                  </h4>
-
-                  {(!detailEmail.events || detailEmail.events.length === 0) ? (
-                    <div className="p-4 text-center text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl">
-                      Aucun événement webhook n’a encore été reçu pour ce message.
-                    </div>
-                  ) : (
-                    <div className="relative pl-6 space-y-4 border-l-2 border-zinc-200 dark:border-zinc-800 ml-2">
-                      {detailEmail.events.map((ev, idx) => (
-                        <div key={idx} className="relative">
-                          {/* Point sur la timeline */}
-                          <div className="absolute -left-[31px] top-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-zinc-900 bg-emerald-500" />
-                          <div>
-                            <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                              <span>{ev.type}</span>
-                              <span className="text-[10px] text-zinc-400 font-normal">
-                                {new Date(ev.at).toLocaleDateString('fr-FR')} à{' '}
-                                {new Date(ev.at).toLocaleTimeString('fr-FR')}
-                              </span>
-                            </div>
-                            {ev.note && <div className="text-[11px] text-zinc-500 mt-0.5">{ev.note}</div>}
-                            {ev.error && <div className="text-[11px] text-red-500 mt-0.5">{ev.error}</div>}
-                          </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Métadonnées métier (sans secrets) */}
-                {detailEmail.metadata && Object.keys(detailEmail.metadata).length > 0 && (
-                  <div>
-                    <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider mb-2">
-                      Contexte métier associé
-                    </h4>
-                    <pre className="p-3 rounded-lg bg-zinc-100 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 text-[11px] text-zinc-700 dark:text-zinc-300 font-mono overflow-x-auto">
-                      {JSON.stringify(detailEmail.metadata, null, 2)}
-                    </pre>
+                      </div>
+                    ))}
                   </div>
-                )}
-              </div>
 
-              {/* Footer */}
-              <div className="px-6 py-3.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/30 flex justify-between items-center">
-                <span className="text-[11px] text-zinc-400">
-                  Créé le {new Date(detailEmail.createdAt).toLocaleDateString('fr-FR')}
-                </span>
+                  {/* Tablette & Bureau */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--text-muted)] font-semibold text-[11px]">
+                          <th className="px-4 py-2.5">Adresse e-mail</th>
+                          <th className="px-4 py-2.5">Motif d’exclusion</th>
+                          <th className="px-4 py-2.5">Détails</th>
+                          <th className="px-4 py-2.5">Date</th>
+                          <th className="px-4 py-2.5 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--card-border)]">
+                        {suppressions.map((item) => (
+                          <tr
+                            key={item.id}
+                            className="hover:bg-[var(--card-hover)] transition-colors"
+                          >
+                            <td className="px-4 py-3 font-mono font-medium text-[var(--foreground)]">
+                              {item.email}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold border bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/25">
+                                {SUPPRESSION_REASON_LABELS[item.reason] || item.reason}
+                              </span>
+                            </td>
+                            <td
+                              className="px-4 py-3 text-[var(--text-muted)] max-w-sm truncate"
+                              title={item.details || ''}
+                            >
+                              {item.details || '—'}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap font-mono text-[11px] text-[var(--text-muted)]">
+                              {formatDateTime(item.createdAt)}
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setRemoveTargetEmail(item.email)}
+                                className="px-2.5 py-1 rounded text-[11px] font-semibold border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] cursor-pointer"
+                              >
+                                Réintégrer
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
 
-                <div className="space-x-2">
-                  {(detailEmail.status === 'FAILED' || (detailEmail.status === 'BOUNCED' && detailEmail.bounceType === 'Transient')) && (
-                    <button
-                      onClick={() => handleRetry(detailEmail)}
-                      disabled={retryingId === detailEmail.id}
-                      className="px-3 py-1.5 text-xs rounded-lg font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition inline-flex items-center gap-1.5 shadow-sm"
-                    >
-                      {retryingId === detailEmail.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      )}
-                      Relancer ce message
-                    </button>
-                  )}
-                  <button
-                    onClick={() => setDetailEmail(null)}
-                    className="px-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition"
-                  >
-                    Fermer
-                  </button>
-                </div>
-              </div>
+                  <div className="px-4 pb-4">
+                    <Pagination
+                      currentPage={suppressionPage}
+                      totalPages={suppressionTotalPages}
+                      totalCount={suppressionTotal}
+                      pageSize={20}
+                      onPageChange={setSuppressionPage}
+                      isLoading={isSuppressionsLoading}
+                      itemLabel="exclusions"
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
       </div>
+
+      {/* Modale détail e-mail & chronologie webhooks Resend */}
+      <Modal
+        isOpen={detailEmail !== null}
+        onClose={() => setDetailEmail(null)}
+        title="Détails du message transactionnel"
+        subtitle={detailEmail ? `Identifiant : ${detailEmail.id}` : undefined}
+        maxWidth="2xl"
+        footer={
+          detailEmail && (
+            <div className="flex items-center justify-between gap-3 w-full">
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Créé le {formatDateTime(detailEmail.createdAt)}
+              </span>
+              <div className="flex items-center gap-2">
+                {canRetryEmail(detailEmail) && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    isLoading={retryingId === detailEmail.id}
+                    onClick={() => handleRetry(detailEmail)}
+                  >
+                    Relancer ce message
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDetailEmail(null)}
+                >
+                  Fermer
+                </Button>
+              </div>
+            </div>
+          )
+        }
+      >
+        {detailEmail && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)]">
+              <div>
+                <div className="text-[11px] text-[var(--text-muted)]">Destinataire</div>
+                <div className="font-semibold text-[var(--foreground)] mt-0.5 break-all">
+                  {detailEmail.recipient}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[var(--text-muted)]">Expéditeur</div>
+                <div className="font-mono text-[11px] text-[var(--foreground)] mt-0.5 break-all">
+                  {detailEmail.from}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[var(--text-muted)]">Objet</div>
+                <div className="font-medium text-[var(--foreground)] mt-0.5">
+                  {detailEmail.subject}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[var(--text-muted)]">Identifiant Resend</div>
+                <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--foreground)] mt-0.5">
+                  <span className="truncate">{detailEmail.resendId || 'Non attribué'}</span>
+                  {detailEmail.resendId && (
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(detailEmail.resendId!, 'ID Resend')}
+                      aria-label="Copier l’identifiant Resend"
+                      className="p-0.5 text-[var(--text-muted)] hover:text-[var(--foreground)] cursor-pointer"
+                    >
+                      <Copy size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-[var(--card-border)]">
+              <div className="flex items-center gap-2">
+                <span className="text-[var(--text-muted)]">Statut :</span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${getStatusClasses(
+                    (STATUS_META[detailEmail.status] || STATUS_META.PENDING).tone,
+                  )}`}
+                >
+                  {(STATUS_META[detailEmail.status] || STATUS_META.PENDING).label}
+                </span>
+                {isDetailLoading && <Loader2 size={12} className="animate-spin text-[var(--accent)]" />}
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                Tentatives : {detailEmail.attempts}
+              </span>
+            </div>
+
+            {detailEmail.errorReason && (
+              <div className="p-3 rounded-lg border border-red-500/25 bg-red-500/10 text-red-600 dark:text-red-400">
+                <div className="font-semibold mb-0.5">Motif de rejet / échec</div>
+                <div className="text-[11px]">{detailEmail.errorReason}</div>
+              </div>
+            )}
+
+            <div>
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
+                Chronologie des événements
+              </h4>
+              {!detailEmail.events || detailEmail.events.length === 0 ? (
+                <div className="p-4 text-center text-[var(--text-muted)] border border-dashed border-[var(--card-border)] rounded-lg">
+                  Aucun événement webhook reçu pour ce message.
+                </div>
+              ) : (
+                <div className="relative pl-5 space-y-3 border-l border-[var(--card-border)] ml-1.5">
+                  {detailEmail.events.map((ev, idx) => (
+                    <div key={`${ev.type}-${idx}`} className="relative">
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-[25px] top-1 w-2.5 h-2.5 rounded-full bg-[var(--accent)]"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-[var(--foreground)]">{ev.type}</span>
+                        <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                          {formatDateTime(ev.at)}
+                        </span>
+                      </div>
+                      {ev.note && (
+                        <div className="text-[11px] text-[var(--text-muted)] mt-0.5">{ev.note}</div>
+                      )}
+                      {ev.error && (
+                        <div className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">
+                          {ev.error}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {detailEmail.metadata && Object.keys(detailEmail.metadata).length > 0 && (
+              <div>
+                <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                  Métadonnées
+                </h4>
+                <pre className="p-3 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] text-[11px] font-mono text-[var(--foreground)] overflow-x-auto max-h-48">
+                  {JSON.stringify(detailEmail.metadata, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modale confirmation réintégration suppression */}
+      <ConfirmModal
+        isOpen={removeTargetEmail !== null}
+        onClose={() => setRemoveTargetEmail(null)}
+        onConfirm={handleConfirmRemoveSuppression}
+        title="Réintégrer cette adresse e-mail ?"
+        description={
+          removeTargetEmail
+            ? `L’adresse « ${removeTargetEmail} » pourra de nouveau recevoir des e-mails transactionnels. Ne confirmez que si le problème de boîte a été corrigé.`
+            : ''
+        }
+        confirmText="Réintégrer"
+        variant="warning"
+        isLoading={isRemovingSuppression}
+      />
     </AdminShell>
   );
 }

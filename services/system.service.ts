@@ -1,6 +1,7 @@
 import { fetchApi } from '@/lib/api-client';
 import {
   NotificationItem,
+  InternalNotificationLogsResponse,
   UserAccount,
   UserDetails,
   UserRole,
@@ -35,9 +36,34 @@ export interface UpdateInfoBannerConfigInput {
 
 export const systemService = {
   // ─── Notifications ─────────────────────────────────────────────────────────
-  async getNotifications(): Promise<NotificationItem[]> {
-    const res = await fetchApi<NotificationItem[]>('/admin/notifications');
+  async getNotifications(scope?: 'all' | 'manual' | 'internal'): Promise<NotificationItem[]> {
+    const qs = scope && scope !== 'all' ? `?scope=${scope}` : '';
+    const res = await fetchApi<NotificationItem[]>(`/admin/notifications${qs}`);
     return res || [];
+  },
+
+  async getInternalNotificationLogs(params?: {
+    page?: number;
+    limit?: number;
+    category?: string;
+    search?: string;
+  }): Promise<InternalNotificationLogsResponse> {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.category && params.category !== 'ALL') query.set('category', params.category);
+    if (params?.search?.trim()) query.set('search', params.search.trim());
+    const qs = query.toString();
+    return fetchApi<InternalNotificationLogsResponse>(
+      `/admin/notifications/internal-logs${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  async sendTestPush(targetToken?: string): Promise<{ success: boolean; message: string }> {
+    return fetchApi<{ success: boolean; message: string }>('/admin/notifications/test-push', {
+      method: 'POST',
+      body: JSON.stringify(targetToken ? { targetToken } : {}),
+    });
   },
 
   async createNotification(data: Partial<NotificationItem>): Promise<NotificationItem> {
@@ -151,6 +177,7 @@ export const systemService = {
     action?: string;
     targetType?: string;
     userId?: string;
+    search?: string;
   }): Promise<{
     data: AdminAuditLog[];
     meta?: { total: number; page: number; limit: number; totalPages: number };
@@ -161,6 +188,7 @@ export const systemService = {
     if (params?.action) query.set('action', params.action);
     if (params?.targetType) query.set('targetType', params.targetType);
     if (params?.userId) query.set('userId', params.userId);
+    if (params?.search?.trim()) query.set('search', params.search.trim());
 
     const qs = query.toString();
     return fetchApi<{

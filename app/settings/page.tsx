@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { AdminShell } from '@/components/layout/AdminShell';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useTheme } from '@/lib/theme-context';
@@ -9,36 +11,6 @@ import { useSession, signOut, authClient } from '@/lib/auth-client';
 import { useToast } from '@/lib/hooks/useToast';
 import { fetchApi } from '@/lib/api-client';
 import { systemService } from '@/services/system.service';
-import {
-  Sliders,
-  Sun,
-  Moon,
-  Laptop,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-  User,
-  ShieldCheck,
-  Server,
-  Database,
-  Cloud,
-  Mic,
-  Activity,
-  LogOut,
-  Trash2,
-  Loader2,
-  Mail,
-  Send,
-  KeyRound,
-  Eye,
-  EyeOff,
-  Lock,
-  Check,
-  X,
-  Smartphone,
-  Languages,
-  Bot,
-} from 'lucide-react';
 import {
   marketingBannersService,
   MarketingBannerAiStatus,
@@ -52,49 +24,84 @@ interface AuthUser {
   createdAt?: string;
 }
 
+type SettingsTab = 'general' | 'security' | 'system';
+
 const EMAIL_TEMPLATES = [
   {
     id: 'beta_invitation',
-    label: 'Google Play — Invitation Bêta (2 étapes distinctes)',
-    desc: 'Lien 1 Web obligatoire + Lien 2 Play Store direct, avec le badge exclusif Google Play',
+    label: 'Bêta Google Play — Invitation (2 étapes)',
+    desc: 'Lien de confirmation du groupe Web suivi du lien direct vers le Play Store.',
   },
   {
     id: 'beta_registration',
-    label: 'Google Play — Confirmation de candidature',
-    desc: 'Récapitulatif compte, modèle appareil et prochaines étapes de validation',
+    label: 'Bêta — Confirmation de candidature',
+    desc: 'Récapitulatif du compte, de la plateforme demandée et des étapes suivantes.',
   },
   {
     id: 'password_reset',
     label: 'Sécurité — Réinitialisation de mot de passe',
-    desc: 'Bouton terracotta sécurisé, délai 1 heure et lien de secours',
+    desc: 'Lien sécurisé valable 1 heure avec lien texte de secours.',
   },
   {
     id: 'welcome',
     label: 'Bienvenue — Accueil nouvel utilisateur',
-    desc: 'Présentation des piliers patrimoniaux (Angano, Kabary, Tantara, Lalao)',
+    desc: 'Présentation sobre des contenus culturels (Angano, Kabary, Tantara, Lalao).',
   },
   {
     id: 'verification',
-    label: 'Activation — Confirmation d’adresse email',
-    desc: 'Lien d’activation de compte valable 24h avec bouton vert Tanimbary',
+    label: 'Activation — Confirmation d’adresse e-mail',
+    desc: 'Lien d’activation de compte valable 24 heures.',
   },
   {
     id: 'feedback',
     label: 'Support — Signalement / Avis utilisateur',
-    desc: 'Format de transmission du feedback utilisateur vers la boîte administrateur',
+    desc: 'Format structuré transmis vers la messagerie administrateur.',
   },
   {
     id: 'system',
     label: 'Supervision — Test de configuration Resend',
-    desc: 'Vérification de la délivrabilité et des métadonnées du serveur',
+    desc: 'Vérification de la délivrabilité et des métadonnées d’envoi.',
+  },
+] as const;
+
+const THEME_OPTIONS = [
+  { id: 'light' as const, label: 'Clair', hint: 'Parchemin chaud' },
+  { id: 'dark' as const, label: 'Sombre', hint: 'Charbon doux' },
+  { id: 'system' as const, label: 'Système', hint: 'Selon l’appareil' },
+] as const;
+
+const ZOOM_PRESETS = [85, 100, 115, 130] as const;
+
+const TABS: ReadonlyArray<{ id: SettingsTab; label: string; description: string }> = [
+  {
+    id: 'general',
+    label: 'Affichage & Langues',
+    description: 'Thème, densité et langues UI',
+  },
+  {
+    id: 'security',
+    label: 'Compte & Sécurité',
+    description: 'Session active et mot de passe',
+  },
+  {
+    id: 'system',
+    label: 'Services & E-mails',
+    description: 'API, automatisation IA et Resend',
   },
 ];
 
-type SettingsTab = 'general' | 'security' | 'system';
+function getInitials(name?: string, email?: string): string {
+  const source = (name || email || 'AD').trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
 
 /**
- * Page de configuration générale et paramètres de l'administration Kanto.
- * Interface restructurée en onglets épurés : Général, Sécurité & Système.
+ * Page de configuration et paramètres de l'administration Kanto.
+ * Architecture en navigation verticale sur tablette/bureau et onglets compacts sur mobile.
  */
 export default function SettingsPage() {
   const router = useRouter();
@@ -103,44 +110,9 @@ export default function SettingsPage() {
   const { toast } = useToast();
 
   const user = session?.user as AuthUser | undefined;
-
-  // Onglet actif
   const [activeTab, setActiveTab] = useState<SettingsTab>('general');
 
-  // État de test API
-  const [isPingingApi, setIsPingingApi] = useState(false);
-  const [apiStatus, setApiStatus] = useState<{
-    tested: boolean;
-    success: boolean;
-    latencyMs?: number;
-    message?: string;
-  }>({ tested: false, success: false });
-
-  // État du test d'envoi d'email & prévisualisation
-  const [testEmailAddress, setTestEmailAddress] = useState('');
-  const [selectedTemplate, setSelectedTemplate] = useState('beta_invitation');
-  const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
-  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
-  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
-  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
-  const [previewData, setPreviewData] = useState<{
-    subject: string;
-    html: string;
-    text: string;
-    template: string;
-  } | null>(null);
-
-  // État de modification du mot de passe
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
-  const [revokeOtherSessions, setRevokeOtherSessions] = useState(true);
-  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
-
-  // État des langues de l'interface (UI uniquement)
+  // Langues UI de l'application mobile
   const [appLanguages, setAppLanguages] = useState<{
     enabledUiLocales: ('fr' | 'mg')[];
     defaultUiLocale: 'fr' | 'mg';
@@ -156,17 +128,52 @@ export default function SettingsPage() {
     activeLanguages: ['fr', 'mg'],
     defaultLanguage: 'fr',
   });
-  const [isLoadingLanguages, setIsLoadingLanguages] = useState<boolean>(true);
+  const [isLoadingLanguages, setIsLoadingLanguages] = useState(true);
   const [isUpdatingLanguage, setIsUpdatingLanguage] = useState<string | null>(null);
 
-  // État de la génération IA de bannières
+  // Sécurité & Mot de passe
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
+  const [revokeOtherSessions, setRevokeOtherSessions] = useState(true);
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // Diagnostic API réel
+  const [isPingingApi, setIsPingingApi] = useState(false);
+  const [apiStatus, setApiStatus] = useState<{
+    tested: boolean;
+    success: boolean;
+    latencyMs?: number;
+    message?: string;
+  }>({ tested: false, success: false });
+
+  // Automatisation IA des bannières
   const [bannerAiStatus, setBannerAiStatus] = useState<MarketingBannerAiStatus | null>(null);
   const [isBannerAiLoading, setIsBannerAiLoading] = useState(false);
   const [isBannerAiToggling, setIsBannerAiToggling] = useState(false);
 
+  // Console de test & aperçu e-mails (Resend)
+  const [testEmailAddress, setTestEmailAddress] = useState('');
+  const [selectedTemplate, setSelectedTemplate] = useState<string>('beta_invitation');
+  const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [previewData, setPreviewData] = useState<{
+    subject: string;
+    html: string;
+    text: string;
+    template: string;
+  } | null>(null);
+
   useEffect(() => {
     let isMounted = true;
-    systemService.getAppLanguages()
+    systemService
+      .getAppLanguages()
       .then((data) => {
         if (isMounted && data) {
           setAppLanguages({
@@ -185,18 +192,51 @@ export default function SettingsPage() {
       .finally(() => {
         if (isMounted) setIsLoadingLanguages(false);
       });
+
     return () => {
       isMounted = false;
     };
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'system') return;
+    let isMounted = true;
+    setIsBannerAiLoading(true);
+    marketingBannersService
+      .getAiStatus()
+      .then((status) => {
+        if (isMounted) setBannerAiStatus(status);
+      })
+      .catch(() => {
+        if (isMounted) {
+          setBannerAiStatus({ enabled: false, description: 'Désactivée par défaut' });
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsBannerAiLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!isPreviewModalOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsPreviewModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPreviewModalOpen]);
+
   const handleToggleLanguage = async (lang: 'fr' | 'mg') => {
     const isCurrentlyActive = lang === 'fr' ? appLanguages.fr : appLanguages.mg;
-    
-    // Règle d'or : interdiction absolue de désactiver la seule langue UI restante
     if (isCurrentlyActive && appLanguages.activeLanguages.length <= 1) {
       toast.error(
-        "Impossible de désactiver toutes les langues : au moins une langue d'interface doit obligatoirement rester active."
+        "Impossible de désactiver toutes les langues : au moins une langue d'interface doit rester active.",
       );
       return;
     }
@@ -205,7 +245,7 @@ export default function SettingsPage() {
       setIsUpdatingLanguage(lang);
       const nextValue = !isCurrentlyActive;
       const nextLocales = (['fr', 'mg'] as const).filter((loc) =>
-        loc === lang ? nextValue : loc === 'fr' ? appLanguages.fr : appLanguages.mg
+        loc === lang ? nextValue : loc === 'fr' ? appLanguages.fr : appLanguages.mg,
       );
       const res = await systemService.updateAppLanguages({
         enabledUiLocales: [...nextLocales],
@@ -223,12 +263,11 @@ export default function SettingsPage() {
       });
       toast.success(
         nextValue
-          ? `Interface ${lang === 'fr' ? 'Française' : 'Malagasy'} activée. Les contenus restent intacts dans les deux langues.`
-          : `Interface ${lang === 'fr' ? 'Française' : 'Malagasy'} désactivée : repli automatique vers ${(res.defaultUiLocale || res.defaultLanguage).toUpperCase()}. Aucun contenu n'a été masqué ni modifié.`
+          ? `Interface ${lang === 'fr' ? 'française' : 'malagasy'} activée.`
+          : `Interface ${lang === 'fr' ? 'française' : 'malagasy'} désactivée : repli vers ${(res.defaultUiLocale || res.defaultLanguage).toUpperCase()}.`,
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erreur mise à jour de la langue';
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : 'Erreur lors de la mise à jour de la langue');
     } finally {
       setIsUpdatingLanguage(null);
     }
@@ -253,47 +292,18 @@ export default function SettingsPage() {
         defaultLanguage: res.defaultLanguage || res.defaultUiLocale,
       });
       toast.success(
-        `Langue d'interface par défaut définie sur ${lang === 'fr' ? 'Français (FR)' : 'Malagasy (MG)'}.`
+        `Langue par défaut définie sur ${lang === 'fr' ? 'Français (FR)' : 'Malagasy (MG)'}.`,
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erreur mise à jour de la langue par défaut';
-      toast.error(msg);
+      toast.error(
+        err instanceof Error ? err.message : 'Erreur lors de la mise à jour de la langue par défaut',
+      );
     } finally {
       setIsUpdatingLanguage(null);
     }
   };
 
-  // État de la sidebar mémorisée
-  const [defaultCollapsed, setDefaultCollapsed] = useState<boolean>(true);
-
-  useEffect(() => {
-    const saved = localStorage.getItem('kanto-sidebar-collapsed');
-    if (saved !== null) {
-      setDefaultCollapsed(saved === 'true');
-    }
-  }, []);
-
-  const handleToggleDefaultSidebar = () => {
-    const next = !defaultCollapsed;
-    setDefaultCollapsed(next);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('kanto-sidebar-collapsed', String(next));
-      toast.success('Préférence de la barre latérale enregistrée');
-    }
-  };
-
-  const handleClearCache = () => {
-    if (typeof window !== 'undefined') {
-      try {
-        sessionStorage.clear();
-        toast.success('Cache de session purgé avec succès');
-      } catch {
-        toast.error('Erreur lors de la purge du cache');
-      }
-    }
-  };
-
-  const testApiConnection = async () => {
+  const testApiConnection = useCallback(async () => {
     setIsPingingApi(true);
     const start = performance.now();
     try {
@@ -303,10 +313,10 @@ export default function SettingsPage() {
         tested: true,
         success: true,
         latencyMs: latency,
-        message: `Opérationnelle (${latency}ms)`,
+        message: `Opérationnelle (${latency} ms)`,
       });
-      toast.success(`Connexion API réussie (${latency}ms)`);
-    } catch (err) {
+      toast.success(`Connexion API réussie (${latency} ms)`);
+    } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Impossible de joindre le backend';
       setApiStatus({
         tested: true,
@@ -317,18 +327,7 @@ export default function SettingsPage() {
     } finally {
       setIsPingingApi(false);
     }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'system') {
-      setIsBannerAiLoading(true);
-      marketingBannersService
-        .getAiStatus()
-        .then((status) => setBannerAiStatus(status))
-        .catch(() => setBannerAiStatus({ enabled: false, description: 'Désactivée par défaut' }))
-        .finally(() => setIsBannerAiLoading(false));
-    }
-  }, [activeTab]);
+  }, [toast]);
 
   const handleToggleBannerAi = async () => {
     const nextState = !bannerAiStatus?.enabled;
@@ -338,8 +337,8 @@ export default function SettingsPage() {
       setBannerAiStatus(res);
       toast.success(
         nextState
-          ? 'Génération automatique IA activée (exécution toutes les 48h).'
-          : 'Génération automatique IA désactivée par défaut.'
+          ? 'Génération automatique IA activée (cycle de 48 h).'
+          : 'Génération automatique IA désactivée.',
       );
     } catch {
       toast.error('Erreur lors du changement de statut IA.');
@@ -352,16 +351,15 @@ export default function SettingsPage() {
     if (e) e.preventDefault();
     const email = testEmailAddress.trim() || user?.email || '';
     if (!email || !email.includes('@')) {
-      toast.error('Veuillez saisir une adresse email valide');
+      toast.error('Veuillez saisir une adresse e-mail valide');
       return;
     }
     try {
       setIsSendingTestEmail(true);
       const res = await systemService.sendTestEmail(email, selectedTemplate);
-      toast.success(res.message || `Email envoyé à ${email} !`);
+      toast.success(res.message || `E-mail de test envoyé à ${email}`);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Échec d'envoi de l'email";
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : "Échec d'envoi de l'e-mail");
     } finally {
       setIsSendingTestEmail(false);
     }
@@ -375,8 +373,7 @@ export default function SettingsPage() {
       setPreviewData(data);
       setIsPreviewModalOpen(true);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Échec de prévisualisation';
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : 'Échec de prévisualisation');
     } finally {
       setIsPreviewLoading(false);
     }
@@ -415,8 +412,7 @@ export default function SettingsPage() {
       setNewPassword('');
       setConfirmNewPassword('');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Une erreur imprévue est survenue';
-      toast.error(msg);
+      toast.error(err instanceof Error ? err.message : 'Une erreur imprévue est survenue');
     } finally {
       setIsUpdatingPassword(false);
     }
@@ -424,848 +420,782 @@ export default function SettingsPage() {
 
   const handleLogout = async () => {
     try {
+      setIsLoggingOut(true);
       await signOut();
       router.replace('/login');
     } catch {
       toast.error('Erreur lors de la déconnexion');
+      setIsLoggingOut(false);
     }
   };
 
-  const TABS = [
-    { id: 'general' as const, label: 'Général & Affichage', icon: Sliders },
-    { id: 'security' as const, label: 'Compte & Sécurité', icon: ShieldCheck },
-    { id: 'system' as const, label: 'Système & Services', icon: Server },
-  ];
+  const selectedTemplateMeta =
+    EMAIL_TEMPLATES.find((tmpl) => tmpl.id === selectedTemplate) ?? EMAIL_TEMPLATES[0];
+
+  const passwordTooShort = newPassword.length > 0 && newPassword.length < 8;
+  const passwordMismatch = confirmNewPassword.length > 0 && newPassword !== confirmNewPassword;
 
   return (
     <AdminShell>
-      <div className="space-y-6 max-w-4xl mx-auto pb-12">
-        {/* En-tête de la page */}
+      <div className="w-full space-y-6 pb-10">
         <PageHeader
           title="Paramètres & Configuration"
-          description="Personnalisation de l'affichage, sécurité de session et supervision des services."
-          icon={Sliders}
+          description="Préférences d’affichage, langues de l’application, sécurité de session et supervision des services."
           actions={
             <button
+              type="button"
               onClick={testApiConnection}
               disabled={isPingingApi}
-              className="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-xs font-semibold text-[var(--foreground)] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
-              title="Vérifier la connectivité avec le backend NestJS"
+              className="px-3.5 py-2 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-xs font-semibold text-[var(--foreground)] flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
             >
-              {isPingingApi ? (
-                <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
-              ) : (
-                <Activity size={13} className="text-[var(--accent)]" />
-              )}
-              <span>Diagnostiquer l&apos;API</span>
+              {isPingingApi && <Loader2 size={13} className="animate-spin text-[var(--accent)]" />}
+              <span>{isPingingApi ? 'Test en cours...' : 'Diagnostiquer l’API'}</span>
             </button>
           }
         />
 
-        {/* ── BARRE D'ONGLETS MINIMALISTE ────────────────────────────── */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] w-fit">
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-[var(--card)] text-[var(--foreground)] shadow-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
-                }`}
+        {/* Structure responsive : navigation verticale sur tablette/desktop (md+), horizontale sur mobile */}
+        <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start">
+          <nav
+            aria-label="Sections des paramètres"
+            role="tablist"
+            className="flex md:flex-col gap-1.5 overflow-x-auto pb-1 md:pb-0 md:sticky md:top-20"
+          >
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  id={`tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`panel-${tab.id}`}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`shrink-0 md:w-full text-left px-3.5 py-2.5 rounded-lg border transition cursor-pointer ${
+                    isActive
+                      ? 'bg-[var(--card)] border-[var(--accent)] text-[var(--foreground)]'
+                      : 'bg-transparent border-transparent text-[var(--text-muted)] hover:bg-[var(--card)] hover:border-[var(--card-border)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">{tab.label}</span>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="hidden md:inline-block w-1.5 h-1.5 rounded-full bg-[var(--accent)]"
+                      />
+                    )}
+                  </div>
+                  <p className="hidden md:block text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                    {tab.description}
+                  </p>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Panneau de contenu actif */}
+          <div className="min-w-0">
+            {/* ── ONGLET 1 : AFFICHAGE & LANGUES ───────────────────────────── */}
+            {activeTab === 'general' && (
+              <div
+                id="panel-general"
+                role="tabpanel"
+                aria-labelledby="tab-general"
+                className="space-y-5"
               >
-                <Icon size={14} className={isActive ? 'text-[var(--accent)]' : ''} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+                {/* Grille Apparence + Zoom optimisée tablette/desktop */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Thème */}
+                  <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-4">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                        Thème d’interface
+                      </h2>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Palette adaptée à la lecture prolongée en clair ou sombre.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {THEME_OPTIONS.map((option) => {
+                        const isSelected = theme === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => setTheme(option.id)}
+                            className={`px-3 py-2.5 rounded-lg border text-left transition cursor-pointer ${
+                              isSelected
+                                ? 'border-[var(--accent)] bg-[var(--accent-light)] text-[var(--accent-text)]'
+                                : 'border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--foreground)] hover:bg-[var(--card-hover)]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold">{option.label}</div>
+                            <div className="text-[10px] text-[var(--text-muted)] mt-0.5 truncate">
+                              {option.hint}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Zoom & Densité */}
+                  <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                          Zoom et densité visuelle
+                        </h2>
+                        <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                          Échelle globale de la console sur cet appareil.
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)]">
+                        {zoomLevel}%
+                      </span>
+                    </div>
+
+                    <div className="space-y-3">
+                      <input
+                        id="zoom-range-slider"
+                        aria-label="Niveau de zoom de l’interface"
+                        type="range"
+                        min={80}
+                        max={130}
+                        step={5}
+                        value={zoomLevel}
+                        onChange={(e) => setZoomLevel(Number(e.target.value))}
+                        className="w-full accent-[var(--accent)] cursor-pointer"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          {ZOOM_PRESETS.map((preset) => {
+                            const isSelected = zoomLevel === preset;
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => setZoomLevel(preset)}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-mono border transition cursor-pointer ${
+                                  isSelected
+                                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                                    : 'border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--text-muted)] hover:text-[var(--foreground)]'
+                                }`}
+                              >
+                                {preset}%
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={resetZoom}
+                          disabled={zoomLevel === 100}
+                          className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--foreground)] disabled:opacity-40 transition cursor-pointer disabled:cursor-default"
+                        >
+                          Réinitialiser
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                {/* Langues de l'interface mobile */}
+                <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                        Langues de l’interface mobile (UI)
+                      </h2>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Contrôle uniquement les langues proposées dans les menus et libellés de l’application mobile. Les contenus culturels restent conservés dans les deux langues.
+                      </p>
+                    </div>
+                    {isLoadingLanguages && (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] shrink-0">
+                        <Loader2 size={13} className="animate-spin" />
+                        Chargement...
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(
+                      [
+                        {
+                          code: 'fr' as const,
+                          title: 'Français (FR)',
+                          subtitle: 'Navigation et libellés en français',
+                          active: appLanguages.fr,
+                        },
+                        {
+                          code: 'mg' as const,
+                          title: 'Malagasy (MG)',
+                          subtitle: 'Fampiasana sy teny faneva amin’ny teny malagasy',
+                          active: appLanguages.mg,
+                        },
+                      ] as const
+                    ).map((lang) => {
+                      const isDefault = appLanguages.defaultUiLocale === lang.code;
+                      const isOnlyActive = lang.active && appLanguages.activeLanguages.length <= 1;
+                      const isBusy =
+                        isUpdatingLanguage === lang.code ||
+                        isUpdatingLanguage === `default:${lang.code}`;
+
+                      return (
+                        <div
+                          key={lang.code}
+                          className={`p-4 rounded-lg border transition space-y-3 ${
+                            lang.active
+                              ? 'border-[var(--accent-border)] bg-[var(--input-bg)]'
+                              : 'border-[var(--card-border)] bg-[var(--background)] opacity-75'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-semibold text-[var(--foreground)]">
+                                  {lang.title}
+                                </span>
+                                {isDefault && lang.active && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)]">
+                                    Par défaut
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                                {lang.subtitle}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={lang.active}
+                              aria-label={`Activer l’interface ${lang.title}`}
+                              disabled={isLoadingLanguages || isBusy}
+                              onClick={() => handleToggleLanguage(lang.code)}
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50 ${
+                                lang.active
+                                  ? 'bg-[var(--accent)]'
+                                  : 'bg-neutral-300 dark:bg-neutral-700'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition duration-200 ${
+                                  lang.active ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 min-h-[20px]">
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {isOnlyActive
+                                ? 'Seule langue active (requise)'
+                                : lang.active
+                                  ? 'Active dans l’application'
+                                  : 'Masquée du sélecteur mobile'}
+                            </span>
+
+                            {lang.active && !isDefault && (
+                              <button
+                                type="button"
+                                disabled={isUpdatingLanguage !== null}
+                                onClick={() => handleSetDefaultUiLocale(lang.code)}
+                                className="text-[11px] font-semibold text-[var(--accent-text)] hover:underline cursor-pointer disabled:opacity-50"
+                              >
+                                Définir par défaut
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* ── ONGLET 2 : COMPTE & SÉCURITÉ ────────────────────────────── */}
+            {activeTab === 'security' && (
+              <div
+                id="panel-security"
+                role="tabpanel"
+                aria-labelledby="tab-security"
+                className="space-y-5"
+              >
+                {/* Profil et déconnexion */}
+                <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      aria-hidden="true"
+                      className="w-10 h-10 rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-xs font-semibold text-[var(--accent-text)] shrink-0"
+                    >
+                      {getInitials(user?.name, user?.email)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--foreground)] truncate">
+                          {user?.name || 'Administrateur'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-[var(--input-bg)] text-[var(--text-muted)] border border-[var(--card-border)]">
+                          {user?.role || 'ADMIN'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] font-mono truncate mt-0.5">
+                        {user?.email || 'admin@kanto.mg'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={isLoggingOut}
+                    className="px-3.5 py-2 rounded-lg border border-red-300 dark:border-red-900/50 bg-red-50/60 dark:bg-red-950/25 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 text-xs font-semibold transition cursor-pointer disabled:opacity-50 self-start sm:self-auto shrink-0"
+                  >
+                    {isLoggingOut ? 'Déconnexion...' : 'Se déconnecter'}
+                  </button>
+                </section>
+
+                {/* Changement de mot de passe */}
+                <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-4">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                      Modifier le mot de passe
+                    </h2>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Minimum 8 caractères. Recommandé après toute connexion sur un poste partagé.
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleChangePassword} className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                      {/* Actuel */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="current-password"
+                          className="block text-xs font-medium text-[var(--foreground)]"
+                        >
+                          Mot de passe actuel
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="current-password"
+                            name="currentPassword"
+                            type={showCurrentPassword ? 'text' : 'password'}
+                            required
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            placeholder="••••••••••••"
+                            autoComplete="current-password"
+                            className="w-full pl-3 pr-9 py-2 rounded-lg text-xs bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCurrentPassword((prev) => !prev)}
+                            aria-label={
+                              showCurrentPassword
+                                ? 'Masquer le mot de passe actuel'
+                                : 'Afficher le mot de passe actuel'
+                            }
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-subtle)] hover:text-[var(--foreground)] cursor-pointer"
+                          >
+                            {showCurrentPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Nouveau */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="new-password"
+                          className="block text-xs font-medium text-[var(--foreground)]"
+                        >
+                          Nouveau mot de passe
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="new-password"
+                            name="newPassword"
+                            type={showNewPassword ? 'text' : 'password'}
+                            required
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="Min. 8 caractères"
+                            autoComplete="new-password"
+                            className="w-full pl-3 pr-9 py-2 rounded-lg text-xs bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNewPassword((prev) => !prev)}
+                            aria-label={
+                              showNewPassword
+                                ? 'Masquer le nouveau mot de passe'
+                                : 'Afficher le nouveau mot de passe'
+                            }
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-subtle)] hover:text-[var(--foreground)] cursor-pointer"
+                          >
+                            {showNewPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                        </div>
+                        {passwordTooShort && (
+                          <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                            Au moins 8 caractères requis.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Confirmation */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="confirm-new-password"
+                          className="block text-xs font-medium text-[var(--foreground)]"
+                        >
+                          Confirmation
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="confirm-new-password"
+                            name="confirmNewPassword"
+                            type={showConfirmNewPassword ? 'text' : 'password'}
+                            required
+                            value={confirmNewPassword}
+                            onChange={(e) => setConfirmNewPassword(e.target.value)}
+                            placeholder="••••••••••••"
+                            autoComplete="new-password"
+                            className="w-full pl-3 pr-9 py-2 rounded-lg text-xs bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirmNewPassword((prev) => !prev)}
+                            aria-label={
+                              showConfirmNewPassword
+                                ? 'Masquer la confirmation du mot de passe'
+                                : 'Afficher la confirmation du mot de passe'
+                            }
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-subtle)] hover:text-[var(--foreground)] cursor-pointer"
+                          >
+                            {showConfirmNewPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                        </div>
+                        {passwordMismatch && (
+                          <p className="text-[11px] text-red-600 dark:text-red-400">
+                            Les mots de passe ne correspondent pas.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[var(--card-border)]">
+                      <label
+                        htmlFor="revoke-other-sessions"
+                        className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer"
+                      >
+                        <input
+                          id="revoke-other-sessions"
+                          name="revokeOtherSessions"
+                          type="checkbox"
+                          checked={revokeOtherSessions}
+                          onChange={(e) => setRevokeOtherSessions(e.target.checked)}
+                          className="accent-[var(--accent)] rounded"
+                        />
+                        <span>Révoquer les autres sessions actives sur d’autres appareils</span>
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={
+                          isUpdatingPassword ||
+                          !currentPassword ||
+                          newPassword.length < 8 ||
+                          newPassword !== confirmNewPassword
+                        }
+                        className="px-4 py-2 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition disabled:opacity-45 flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed self-end sm:self-auto"
+                      >
+                        {isUpdatingPassword && <Loader2 size={13} className="animate-spin" />}
+                        <span>
+                          {isUpdatingPassword
+                            ? 'Mise à jour...'
+                            : 'Enregistrer le mot de passe'}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            )}
+
+            {/* ── ONGLET 3 : SERVICES & E-MAILS ───────────────────────────── */}
+            {activeTab === 'system' && (
+              <div
+                id="panel-system"
+                role="tabpanel"
+                aria-labelledby="tab-system"
+                className="space-y-5"
+              >
+                {/* Grille Connectivité API + Automatisation IA */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Connectivité API réelle */}
+                  <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                          Connectivité Backend
+                        </h2>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                            !apiStatus.tested
+                              ? 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--card-border)]'
+                              : apiStatus.success
+                                ? 'bg-[var(--accent-light)] text-[var(--accent-text)] border-[var(--accent-border)]'
+                                : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/25'
+                          }`}
+                        >
+                          {!apiStatus.tested ? 'Non testée' : apiStatus.message}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                        Vérifie la joignabilité de l’API et la latence réelle de réponse sur la base de données.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--card-border)]">
+                      <Link
+                        href="/audit-logs"
+                        className="text-xs font-medium text-[var(--accent-text)] hover:underline"
+                      >
+                        Journal d’audit →
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={testApiConnection}
+                        disabled={isPingingApi}
+                        className="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-xs font-semibold text-[var(--foreground)] flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                      >
+                        {isPingingApi && <Loader2 size={12} className="animate-spin" />}
+                        <span>{isPingingApi ? 'Test...' : 'Lancer un ping'}</span>
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* Automatisation Bannières Gemini IA */}
+                  <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                          Bannières IA (Gemini)
+                        </h2>
+                        {isBannerAiLoading ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 size={11} className="animate-spin" />
+                            Chargement
+                          </span>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              bannerAiStatus?.enabled
+                                ? 'bg-[var(--accent-light)] text-[var(--accent-text)] border-[var(--accent-border)]'
+                                : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--card-border)]'
+                            }`}
+                          >
+                            {bannerAiStatus?.enabled ? 'Active (48 h)' : 'Désactivée'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                        Planifie la création automatique d’une bannière bilingue toutes les 48 heures. Désactivée par défaut pour préserver les quotas.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--card-border)]">
+                      <Link
+                        href="/marketing-banners"
+                        className="text-xs font-medium text-[var(--accent-text)] hover:underline"
+                      >
+                        Gérer les bannières →
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={handleToggleBannerAi}
+                        disabled={isBannerAiToggling || isBannerAiLoading}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer disabled:opacity-50 ${
+                          bannerAiStatus?.enabled
+                            ? 'bg-[var(--accent)] text-white border-[var(--accent)] hover:opacity-90'
+                            : 'bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] border-[var(--card-border)]'
+                        }`}
+                      >
+                        {isBannerAiToggling
+                          ? 'Mise à jour...'
+                          : bannerAiStatus?.enabled
+                            ? 'Désactiver'
+                            : 'Activer'}
+                      </button>
+                    </div>
+                  </section>
+                </div>
+
+                {/* Console de test & aperçu e-mails Resend */}
+                <section className="p-5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                        Modèles d’e-mails &amp; Test Resend
+                      </h2>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Prévisualisez le rendu HTML et vérifiez l’envoi réel des notifications.
+                      </p>
+                    </div>
+                    <Link
+                      href="/emails"
+                      className="text-xs font-medium text-[var(--accent-text)] hover:underline shrink-0"
+                    >
+                      Historique des envois →
+                    </Link>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="select-email-template"
+                        className="block text-xs font-medium text-[var(--foreground)]"
+                      >
+                        Modèle d’e-mail
+                      </label>
+                      <select
+                        id="select-email-template"
+                        name="emailTemplate"
+                        value={selectedTemplate}
+                        onChange={(e) => setSelectedTemplate(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                      >
+                        {EMAIL_TEMPLATES.map((tmpl) => (
+                          <option key={tmpl.id} value={tmpl.id}>
+                            {tmpl.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {selectedTemplateMeta.desc}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor="test-email-address"
+                          className="text-xs font-medium text-[var(--foreground)]"
+                        >
+                          Adresse destinataire
+                        </label>
+                        {user?.email && (
+                          <button
+                            type="button"
+                            onClick={() => setTestEmailAddress(user.email || '')}
+                            className="text-[11px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
+                          >
+                            Utiliser mon adresse
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        id="test-email-address"
+                        name="testEmailAddress"
+                        type="email"
+                        value={testEmailAddress}
+                        onChange={(e) => setTestEmailAddress(e.target.value)}
+                        placeholder={user?.email || 'admin@kanto.mg'}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[var(--card-border)]">
+                    <button
+                      type="button"
+                      onClick={handlePreviewEmail}
+                      disabled={isPreviewLoading}
+                      className="px-3.5 py-2 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {isPreviewLoading && <Loader2 size={13} className="animate-spin" />}
+                      <span>{isPreviewLoading ? 'Chargement...' : 'Aperçu HTML'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSendTestEmail()}
+                      disabled={isSendingTestEmail}
+                      className="px-4 py-2 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {isSendingTestEmail && <Loader2 size={13} className="animate-spin" />}
+                      <span>{isSendingTestEmail ? 'Envoi...' : 'Envoyer un test'}</span>
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
+          </div>
         </div>
-
-        {/* ── CONTENU : ONGLET 1 (GÉNÉRAL & AFFICHAGE) ───────────────── */}
-        {activeTab === 'general' && (
-          <div className="space-y-4 animate-in fade-in duration-150">
-            {/* 1. Thème d'affichage */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                  <Sun size={14} className="text-[var(--accent)]" />
-                  <span>Thème d&apos;affichage</span>
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Sélectionnez le mode visuel de la console d&apos;administration.
-                </div>
-              </div>
-
-              {/* Sélecteur de thème en pilules compactes */}
-              <div className="flex items-center p-1 rounded-lg bg-[var(--input-bg)] border border-[var(--card-border)] self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setTheme('light')}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                    theme === 'light'
-                      ? 'bg-[var(--card)] text-[var(--foreground)] font-semibold shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  <Sun size={13} className="text-amber-500" />
-                  <span>Clair</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setTheme('dark')}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                    theme === 'dark'
-                      ? 'bg-[var(--card)] text-[var(--foreground)] font-semibold shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  <Moon size={13} className="text-emerald-400" />
-                  <span>Sombre</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setTheme('system')}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                    theme === 'system'
-                      ? 'bg-[var(--card)] text-[var(--foreground)] font-semibold shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  <Laptop size={13} className="text-[var(--text-muted)]" />
-                  <span>Système</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 2. Facteur de Zoom & Densité */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                    <ZoomIn size={14} className="text-[var(--accent)]" />
-                    <span>Densité de l&apos;interface &amp; Zoom</span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Ajustez l&apos;échelle globale des textes et composants.
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-[var(--accent-light)] text-[var(--accent-text)]">
-                    {zoomLevel}%
-                  </span>
-                  <button
-                    onClick={resetZoom}
-                    title="Rétablir à 100%"
-                    className="p-1 rounded-md border border-[var(--card-border)] hover:bg-[var(--card-hover)] text-[var(--text-muted)] hover:text-[var(--foreground)] transition cursor-pointer"
-                  >
-                    <RotateCcw size={12} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Slider et contrôles compacts */}
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setZoomLevel(Math.max(80, zoomLevel - 5))}
-                  disabled={zoomLevel <= 80}
-                  className="p-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] disabled:opacity-30 transition cursor-pointer"
-                  title="Réduire"
-                >
-                  <ZoomOut size={14} />
-                </button>
-
-                <div className="flex-1 flex items-center px-2.5 py-1.5 rounded-lg bg-[var(--input-bg)] border border-[var(--card-border)]">
-                  <input
-                    id="settings-zoom-range"
-                    name="zoomRange"
-                    type="range"
-                    aria-label="Niveau de zoom de l'interface"
-                    min="80"
-                    max="130"
-                    step="5"
-                    value={zoomLevel}
-                    onChange={(e) => setZoomLevel(parseInt(e.target.value, 10))}
-                    className="w-full accent-[var(--accent)] cursor-pointer"
-                  />
-                </div>
-
-                <button
-                  onClick={() => setZoomLevel(Math.min(130, zoomLevel + 5))}
-                  disabled={zoomLevel >= 130}
-                  className="p-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] disabled:opacity-30 transition cursor-pointer"
-                  title="Agrandir"
-                >
-                  <ZoomIn size={14} />
-                </button>
-
-                {/* Préréglages rapides */}
-                <div className="hidden sm:flex items-center gap-1.5 pl-2 border-l border-[var(--card-border)]">
-                  {[85, 100, 115, 130].map((val) => (
-                    <button
-                      key={val}
-                      onClick={() => setZoomLevel(val)}
-                      className={`px-2 py-1 rounded text-[11px] font-medium border transition cursor-pointer ${
-                        zoomLevel === val
-                          ? 'border-[var(--accent)] bg-[var(--accent-light)] text-[var(--accent-text)] font-semibold'
-                          : 'border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--text-muted)] hover:text-[var(--foreground)]'
-                      }`}
-                    >
-                      {val}%
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Langues de l'Interface (UI uniquement — indépendantes des contenus) */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                    <Languages size={15} className="text-[var(--accent)]" />
-                    <span>Langues de l&apos;interface (UI)</span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-relaxed">
-                    Contrôle uniquement la langue des menus, boutons, titres d&apos;écrans et notifications système. Au moins une langue UI doit rester active.
-                  </div>
-                </div>
-
-                {isLoadingLanguages ? (
-                  <Loader2 size={14} className="animate-spin text-[var(--text-muted)] shrink-0" />
-                ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)] shrink-0">
-                    {appLanguages.activeLanguages.length} / 2 active{appLanguages.activeLanguages.length > 1 ? 's' : ''}
-                  </span>
-                )}
-              </div>
-
-              {/* Avertissement architectural : séparation UI vs Contenus */}
-              <div className="px-3 py-2 rounded-lg border border-sky-500/20 bg-sky-500/5 text-[10.5px] text-[var(--text-muted)] leading-relaxed">
-                <strong className="text-[var(--foreground)]">Séparation Contenu / Interface :</strong> désactiver le français ou le malgache ici modifie uniquement l&apos;affichage de l&apos;interface (avec repli automatique sur la langue UI par défaut). Tous les contenus culturels (ohabolana, angano, kabary, leçons, quiz) restent intégralement disponibles dans les deux langues.
-              </div>
-
-              {/* Liste des langues UI */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {/* 1. Français */}
-                <div className={`p-3 rounded-lg border transition ${
-                  appLanguages.fr
-                    ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/10'
-                    : 'border-[var(--card-border)] bg-[var(--input-bg)] opacity-75'
-                }`}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--card-border)] text-[10px] font-mono font-bold text-[var(--foreground)]">
-                        FR
-                      </span>
-                      <div>
-                        <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                          <span>Français</span>
-                          {appLanguages.defaultUiLocale === 'fr' && (
-                            <span className="px-1.5 py-0.2 rounded bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)] text-[9px] font-mono">
-                              Défaut UI
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {appLanguages.fr ? 'Interface disponible pour les utilisateurs' : 'Interface désactivée (contenus FR préservés)'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isUpdatingLanguage !== null || (appLanguages.fr && appLanguages.activeLanguages.length <= 1)}
-                      onClick={() => handleToggleLanguage('fr')}
-                      title={appLanguages.fr && appLanguages.activeLanguages.length <= 1 ? "Impossible de désactiver : c'est la seule langue UI active" : "Activer / Désactiver l'interface française"}
-                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden disabled:opacity-40 disabled:cursor-not-allowed ${
-                        appLanguages.fr ? 'bg-[var(--accent)]' : 'bg-neutral-300 dark:bg-neutral-700'
-                      }`}
-                    >
-                      <span
-                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
-                          appLanguages.fr ? 'translate-x-4' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    {appLanguages.fr && appLanguages.activeLanguages.length <= 1 ? (
-                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
-                        • Seule langue UI active (désactivation impossible)
-                      </div>
-                    ) : (
-                      <div />
-                    )}
-                    {appLanguages.fr && appLanguages.defaultUiLocale !== 'fr' && (
-                      <button
-                        type="button"
-                        disabled={isUpdatingLanguage !== null}
-                        onClick={() => handleSetDefaultUiLocale('fr')}
-                        className="text-[10px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer disabled:opacity-50"
-                      >
-                        Définir par défaut
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* 2. Malagasy */}
-                <div className={`p-3 rounded-lg border transition ${
-                  appLanguages.mg
-                    ? 'border-emerald-500/30 bg-emerald-500/5 dark:bg-emerald-950/10'
-                    : 'border-[var(--card-border)] bg-[var(--input-bg)] opacity-75'
-                }`}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--card-border)] text-[10px] font-mono font-bold text-[var(--foreground)]">
-                        MG
-                      </span>
-                      <div>
-                        <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                          <span>Malagasy</span>
-                          {appLanguages.defaultUiLocale === 'mg' && (
-                            <span className="px-1.5 py-0.2 rounded bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)] text-[9px] font-mono">
-                              Défaut UI
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {appLanguages.mg ? 'Interface disponible pour les utilisateurs' : 'Interface désactivée (contenus MG préservés)'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isUpdatingLanguage !== null || (appLanguages.mg && appLanguages.activeLanguages.length <= 1)}
-                      onClick={() => handleToggleLanguage('mg')}
-                      title={appLanguages.mg && appLanguages.activeLanguages.length <= 1 ? "Impossible de désactiver : c'est la seule langue UI active" : "Activer / Désactiver l'interface malagasy"}
-                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden disabled:opacity-40 disabled:cursor-not-allowed ${
-                        appLanguages.mg ? 'bg-[var(--accent)]' : 'bg-neutral-300 dark:bg-neutral-700'
-                      }`}
-                    >
-                      <span
-                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
-                          appLanguages.mg ? 'translate-x-4' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    {appLanguages.mg && appLanguages.activeLanguages.length <= 1 ? (
-                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
-                        • Seule langue UI active (désactivation impossible)
-                      </div>
-                    ) : (
-                      <div />
-                    )}
-                    {appLanguages.mg && appLanguages.defaultUiLocale !== 'mg' && (
-                      <button
-                        type="button"
-                        disabled={isUpdatingLanguage !== null}
-                        onClick={() => handleSetDefaultUiLocale('mg')}
-                        className="text-[10px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer disabled:opacity-50"
-                      >
-                        Définir par défaut
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Navigation & Maintenance Locale */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] divide-y divide-[var(--card-border)]">
-              {/* Sidebar compacte */}
-              <div className="flex items-center justify-between pb-3">
-                <div>
-                  <div className="text-xs font-semibold text-[var(--foreground)]">
-                    Barre latérale compacte par défaut
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Conserver le menu rétracté (58px) pour maximiser l&apos;espace utile.
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleToggleDefaultSidebar}
-                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                    defaultCollapsed ? 'bg-[var(--accent)]' : 'bg-neutral-300 dark:bg-neutral-700'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
-                      defaultCollapsed ? 'translate-x-4' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {/* Purge du cache */}
-              <div className="flex items-center justify-between pt-3">
-                <div>
-                  <div className="text-xs font-semibold text-[var(--foreground)]">
-                    Mémoire cache et données locales
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Purger les données de session temporaires en cas de désynchronisation.
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleClearCache}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--foreground)] transition cursor-pointer flex items-center gap-1.5 shadow-xs"
-                >
-                  <Trash2 size={13} />
-                  <span>Purger le cache</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── CONTENU : ONGLET 2 (COMPTE & SÉCURITÉ) ─────────────────── */}
-        {activeTab === 'security' && (
-          <div className="space-y-4 animate-in fade-in duration-150">
-            {/* Profil connecté */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-text)] shrink-0">
-                  <User size={18} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-[var(--foreground)]">
-                      {user?.name || 'Administrateur'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                      {user?.role || 'ADMIN'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-                    {user?.email || 'admin@kanto.mg'}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={handleLogout}
-                className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/40 bg-red-50/50 dark:bg-red-950/20 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto"
-              >
-                <LogOut size={13} />
-                <span>Se déconnecter</span>
-              </button>
-            </div>
-
-            {/* Modification du mot de passe */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-4">
-              <div>
-                <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                  <KeyRound size={14} className="text-[var(--accent)]" />
-                  <span>Modifier mon mot de passe administrateur</span>
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Définissez une clé d&apos;accès sécurisée pour votre compte Kanto.
-                </div>
-              </div>
-
-              <form onSubmit={handleChangePassword} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Mot de passe actuel */}
-                  <div className="space-y-1">
-                    <label htmlFor="current-password" className="text-[11px] font-semibold text-[var(--foreground)]">
-                      Mot de passe actuel
-                    </label>
-                    <div className="relative">
-                      <Lock size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
-                      <input
-                        id="current-password"
-                        name="currentPassword"
-                        type={showCurrentPassword ? 'text' : 'password'}
-                        required
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        autoComplete="current-password"
-                        className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--foreground)] outline-none focus:border-[var(--accent)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] hover:text-[var(--foreground)] p-0.5 cursor-pointer"
-                      >
-                        {showCurrentPassword ? <EyeOff size={12} /> : <Eye size={12} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Nouveau mot de passe */}
-                  <div className="space-y-1">
-                    <label htmlFor="new-password" className="text-[11px] font-semibold text-[var(--foreground)]">
-                      Nouveau mot de passe
-                    </label>
-                    <div className="relative">
-                      <Lock size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
-                      <input
-                        id="new-password"
-                        name="newPassword"
-                        type={showNewPassword ? 'text' : 'password'}
-                        required
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Min. 8 caractères"
-                        autoComplete="new-password"
-                        className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--foreground)] outline-none focus:border-[var(--accent)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNewPassword(!showNewPassword)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] hover:text-[var(--foreground)] p-0.5 cursor-pointer"
-                      >
-                        {showNewPassword ? <EyeOff size={12} /> : <Eye size={12} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Confirmation */}
-                  <div className="space-y-1">
-                    <label htmlFor="confirm-new-password" className="text-[11px] font-semibold text-[var(--foreground)]">
-                      Confirmation
-                    </label>
-                    <div className="relative">
-                      <Lock size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
-                      <input
-                        id="confirm-new-password"
-                        name="confirmNewPassword"
-                        type={showConfirmNewPassword ? 'text' : 'password'}
-                        required
-                        value={confirmNewPassword}
-                        onChange={(e) => setConfirmNewPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        autoComplete="new-password"
-                        className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--foreground)] outline-none focus:border-[var(--accent)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirmNewPassword(!showConfirmNewPassword)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] hover:text-[var(--foreground)] p-0.5 cursor-pointer"
-                      >
-                        {showConfirmNewPassword ? <EyeOff size={12} /> : <Eye size={12} />}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--card-border)]">
-                  <label htmlFor="revoke-other-sessions" className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] cursor-pointer">
-                    <input
-                      id="revoke-other-sessions"
-                      name="revokeOtherSessions"
-                      type="checkbox"
-                      checked={revokeOtherSessions}
-                      onChange={(e) => setRevokeOtherSessions(e.target.checked)}
-                      className="accent-[var(--accent)] rounded"
-                    />
-                    <span>Révoquer les autres sessions ouvertes sur d&apos;autres appareils</span>
-                  </label>
-
-                  <button
-                    type="submit"
-                    disabled={isUpdatingPassword || newPassword.length < 8 || newPassword !== confirmNewPassword}
-                    className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-xs self-end sm:self-auto"
-                  >
-                    {isUpdatingPassword ? (
-                      <>
-                        <Loader2 size={12} className="animate-spin" />
-                        <span>Mise à jour...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check size={12} />
-                        <span>Enregistrer le mot de passe</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* ── CONTENU : ONGLET 3 (SYSTÈME & SERVICES) ────────────────── */}
-        {activeTab === 'system' && (
-          <div className="space-y-4 animate-in fade-in duration-150">
-            {/* Diagnostic API & Services */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                    <Server size={14} className="text-[var(--accent)]" />
-                    <span>État de l&apos;Infrastructure Kanto</span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Vue d&apos;ensemble des services cloud et de la base de données.
-                  </div>
-                </div>
-
-                {apiStatus.tested && (
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                      apiStatus.success
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                        : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                    }`}
-                  >
-                    API {apiStatus.message}
-                  </span>
-                )}
-              </div>
-
-              {/* 4 cartes compactes de services */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                <div className="p-2.5 rounded-lg bg-[var(--input-bg)] border border-[var(--card-border)] space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Server size={14} className="text-emerald-500" />
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--foreground)]">API NestJS</div>
-                  <div className="text-[10px] text-[var(--text-muted)] truncate">Port 3000 • Core</div>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-[var(--input-bg)] border border-[var(--card-border)] space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Mic size={14} className="text-purple-500" />
-                    <span className="text-[10px] font-mono font-bold text-purple-500">IA</span>
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--foreground)]">Gemini TTS</div>
-                  <div className="text-[10px] text-[var(--text-muted)] truncate">Synthèse vocale</div>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-[var(--input-bg)] border border-[var(--card-border)] space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Cloud size={14} className="text-sky-500" />
-                    <span className="text-[10px] font-mono font-bold text-sky-500">CDN</span>
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--foreground)]">Cloudinary</div>
-                  <div className="text-[10px] text-[var(--text-muted)] truncate">Médias &amp; Audios</div>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-[var(--input-bg)] border border-[var(--card-border)] space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Database size={14} className="text-blue-500" />
-                    <span className="text-[10px] font-mono font-bold text-blue-500">v7</span>
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--foreground)]">PostgreSQL</div>
-                  <div className="text-[10px] text-[var(--text-muted)] truncate">Prisma ORM</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Automatisation & Génération IA de bannières */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                    <Bot size={14} className="text-[var(--accent)]" />
-                    <span>Génération Automatique de Bannières (Gemini IA)</span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Génération planifiée toutes les 48 heures d’une nouvelle bannière culturelle bilingue.
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {isBannerAiLoading ? (
-                    <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1">
-                      <Loader2 size={10} className="animate-spin" /> Chargement...
-                    </span>
-                  ) : (
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                        bannerAiStatus?.enabled
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                          : 'bg-muted text-[var(--text-muted)] border-[var(--card-border)]'
-                      }`}
-                    >
-                      {bannerAiStatus?.enabled ? 'Active toutes les 48h' : 'Désactivée par défaut'}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--card-border)]">
-                <span className="text-[11px] text-[var(--text-muted)] max-w-xl">
-                  Par défaut, la génération automatique est désactivée pour préserver les quotas et permettre un contrôle éditorial strict des bannières sur l’application mobile.
-                </span>
-                <button
-                  type="button"
-                  onClick={handleToggleBannerAi}
-                  disabled={isBannerAiToggling || isBannerAiLoading}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors shrink-0 ${
-                    bannerAiStatus?.enabled
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
-                      : 'bg-[var(--input-bg)] hover:bg-[var(--card-border)] text-[var(--foreground)] border-[var(--card-border)]'
-                  }`}
-                >
-                  {isBannerAiToggling ? (
-                    <span className="flex items-center gap-1.5">
-                      <Loader2 size={12} className="animate-spin" /> Mise à jour...
-                    </span>
-                  ) : bannerAiStatus?.enabled ? (
-                    'Désactiver l’IA'
-                  ) : (
-                    'Activer l’IA'
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Console de test d'e-mails (Resend) */}
-            <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
-              <div>
-                <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                  <Mail size={14} className="text-[var(--accent)]" />
-                  <span>Supervision &amp; Test des Modèles d&apos;E-mails (Resend)</span>
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Vérifiez la mise en page et la délivrabilité des notifications officielles Kanto.
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {/* Choix du modèle */}
-                <div className="space-y-1">
-                  <label htmlFor="select-email-template" className="text-[11px] font-semibold text-[var(--foreground)]">
-                    Modèle d&apos;e-mail
-                  </label>
-                  <select
-                    id="select-email-template"
-                    name="emailTemplate"
-                    value={selectedTemplate}
-                    onChange={(e) => setSelectedTemplate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-hidden focus:border-[var(--accent)] cursor-pointer"
-                  >
-                    {EMAIL_TEMPLATES.map((tmpl) => (
-                      <option key={tmpl.id} value={tmpl.id}>
-                        {tmpl.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Adresse destinataire */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="test-email-address" className="text-[11px] font-semibold text-[var(--foreground)]">
-                      Adresse de test
-                    </label>
-                    {user?.email && (
-                      <button
-                        type="button"
-                        onClick={() => setTestEmailAddress(user.email || '')}
-                        className="text-[10px] text-[var(--accent)] hover:underline cursor-pointer"
-                      >
-                        Mon email
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    id="test-email-address"
-                    name="testEmailAddress"
-                    type="email"
-                    value={testEmailAddress}
-                    onChange={(e) => setTestEmailAddress(e.target.value)}
-                    placeholder={user?.email || 'admin@kanto.mg'}
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-hidden focus:border-[var(--accent)]"
-                  />
-                </div>
-              </div>
-
-              {/* Actions d'aperçu et d'envoi */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
-                <button
-                  type="button"
-                  onClick={handlePreviewEmail}
-                  disabled={isPreviewLoading}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-50"
-                >
-                  {isPreviewLoading ? (
-                    <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
-                  ) : (
-                    <Eye size={13} className="text-[var(--accent)]" />
-                  )}
-                  <span>Aperçu HTML</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleSendTestEmail()}
-                  disabled={isSendingTestEmail}
-                  className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  {isSendingTestEmail ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : (
-                    <Send size={13} />
-                  )}
-                  <span>{isSendingTestEmail ? 'Envoi...' : 'Envoyer test réel'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* ── MODALE D'APERÇU D'EMAIL KANTO EN DIRECT ───────────────── */}
+      {/* Modale d'aperçu HTML */}
       {isPreviewModalOpen && previewData && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
-          <div className="w-full max-w-4xl h-[90vh] bg-[var(--card)] border border-[var(--card-border)] rounded-2xl flex flex-col shadow-2xl overflow-hidden">
-            {/* Header de la modale */}
-            <div className="px-5 py-3 border-b border-[var(--card-border)] bg-[var(--input-bg)] flex items-center justify-between shrink-0">
-              <div className="min-w-0 pr-3">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-xs font-bold text-[var(--foreground)] truncate">
-                    Aperçu HTML — {previewData.subject}
-                  </span>
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5 font-mono">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="email-preview-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsPreviewModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        >
+          <div className="w-full max-w-4xl h-[88vh] bg-[var(--card)] border border-[var(--card-border)] rounded-xl flex flex-col shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--card-border)] bg-[var(--input-bg)] flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3
+                  id="email-preview-title"
+                  className="text-xs font-semibold text-[var(--foreground)] truncate"
+                >
+                  {previewData.subject}
+                </h3>
+                <p className="text-[11px] text-[var(--text-muted)] font-mono truncate mt-0.5">
                   Modèle : {previewData.template}
-                </div>
+                </p>
               </div>
 
-              {/* Contrôles vue Desktop / Mobile & Fermeture */}
               <div className="flex items-center gap-2 shrink-0">
                 <div className="flex items-center p-0.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] text-xs">
                   <button
                     type="button"
+                    aria-pressed={previewDevice === 'desktop'}
                     onClick={() => setPreviewDevice('desktop')}
-                    className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 transition cursor-pointer font-medium ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                       previewDevice === 'desktop'
                         ? 'bg-[var(--accent)] text-white'
                         : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
                     }`}
                   >
-                    <Laptop size={13} />
-                    <span className="hidden sm:inline">Desktop</span>
+                    Bureau
                   </button>
                   <button
                     type="button"
+                    aria-pressed={previewDevice === 'mobile'}
                     onClick={() => setPreviewDevice('mobile')}
-                    className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 transition cursor-pointer font-medium ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                       previewDevice === 'mobile'
                         ? 'bg-[var(--accent)] text-white'
                         : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
                     }`}
                   >
-                    <Smartphone size={13} />
-                    <span className="hidden sm:inline">Mobile</span>
+                    Mobile
                   </button>
                 </div>
 
@@ -1273,60 +1203,50 @@ export default function SettingsPage() {
                   type="button"
                   onClick={() => setIsPreviewModalOpen(false)}
                   className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--foreground)] hover:bg-[var(--card-hover)] transition cursor-pointer"
-                  aria-label="Fermer"
+                  aria-label="Fermer l’aperçu"
                 >
                   <X size={16} />
                 </button>
               </div>
             </div>
 
-            {/* Corps : iframe isolée et responsive */}
-            <div className="flex-1 bg-[#EAE8E3] dark:bg-[#1E1E1C] overflow-y-auto p-4 flex justify-center items-start">
+            <div className="flex-1 bg-[var(--background)] overflow-y-auto p-4 flex justify-center items-start">
               <div
-                className="transition-all duration-300 shadow-xl rounded-xl overflow-hidden bg-white"
+                className="transition-all duration-200 border border-[var(--card-border)] rounded-lg overflow-hidden bg-white shadow-sm"
                 style={{
                   width: previewDevice === 'mobile' ? '375px' : '600px',
                   maxWidth: '100%',
-                  minHeight: '600px',
+                  minHeight: '560px',
                 }}
               >
                 <iframe
-                  title="Prévisualisation Email"
+                  title="Prévisualisation de l’e-mail"
                   srcDoc={previewData.html}
-                  className="w-full h-[70vh] border-0"
+                  className="w-full h-[68vh] border-0"
                   sandbox="allow-same-origin allow-popups"
                 />
               </div>
             </div>
 
-            {/* Pied de la modale */}
-            <div className="px-5 py-2.5 border-t border-[var(--card-border)] bg-[var(--card)] flex items-center justify-between gap-3 shrink-0">
-              <div className="text-[11px] text-[var(--text-muted)] hidden sm:block">
-                Charte graphique officielle Kanto
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                <button
-                  type="button"
-                  onClick={() => setIsPreviewModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] text-xs font-semibold cursor-pointer"
-                >
-                  Fermer
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPreviewModalOpen(false);
-                    handleSendTestEmail();
-                  }}
-                  disabled={isSendingTestEmail}
-                  className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  <Send size={13} />
-                  <span>Envoyer réel</span>
-                </button>
-              </div>
+            <div className="px-5 py-3 border-t border-[var(--card-border)] bg-[var(--card)] flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsPreviewModalOpen(false)}
+                className="px-3.5 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] text-xs font-semibold cursor-pointer"
+              >
+                Fermer
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPreviewModalOpen(false);
+                  handleSendTestEmail();
+                }}
+                disabled={isSendingTestEmail}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
+              >
+                Envoyer un test
+              </button>
             </div>
           </div>
         </div>

@@ -21,25 +21,26 @@ export interface PageHeaderProps {
 }
 
 /**
- * En-tête standardisé de page d'administration avec titre, sous-titre, icône et actions rapides.
- * @param props - Propriétés de l'en-tête de page
+ * En-tête standardisé de page d'administration : hiérarchie typographique sobre sans boîte d'icône superflue.
  */
 export function PageHeader({
   title,
   description,
-  icon: Icon,
   backHref,
   badge,
   actions,
   primaryAction,
 }: PageHeaderProps) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pb-6">
-      <div className="flex items-start gap-3.5">
+    <div
+      className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-5 mb-2 border-b"
+      style={{ borderColor: 'var(--card-border)' }}
+    >
+      <div className="flex items-start gap-3">
         {backHref && (
           <Link
             href={backHref}
-            className="p-1.5 rounded-lg transition-colors mt-1"
+            className="p-1.5 rounded-lg transition-colors mt-0.5 hover:bg-[var(--card-hover)]"
             style={{
               border: '1px solid var(--card-border)',
               color: 'var(--text-muted)',
@@ -51,23 +52,10 @@ export function PageHeader({
           </Link>
         )}
 
-        {Icon && (
-          <div
-            className="p-2.5 rounded-xl shrink-0 mt-0.5"
-            style={{
-              background: 'color-mix(in srgb, var(--accent) 10%, transparent)',
-              border: '1px solid color-mix(in srgb, var(--accent) 20%, transparent)',
-              color: 'var(--accent)',
-            }}
-          >
-            <Icon size={18} />
-          </div>
-        )}
-
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1
-              className="text-xl font-bold tracking-tight font-heritage leading-tight"
+              className="text-xl font-semibold tracking-tight leading-tight"
               style={{ color: 'var(--foreground)' }}
             >
               {title}

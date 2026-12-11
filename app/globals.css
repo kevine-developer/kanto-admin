@@ -2,38 +2,38 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ─── Thème clair ── */
+/* ─── Thème clair (Papier minéral Kanto MG) ── */
 :root {
-  --background:       #F0F2F5;
+  --background:       #F5F4F0;
   --surface:          #FFFFFF;
-  --foreground:       #0D1117;
+  --foreground:       #161614;
 
   --card:             #FFFFFF;
-  --card-hover:       #F5F7FA;
-  --card-border:      #E2E5EC;
+  --card-hover:       #FAF9F6;
+  --card-border:      #E5E2D9;
 
-  --sidebar-bg:       #0B0D10;
-  --sidebar-border:   #191C21;
-  --sidebar-fg:       #CDD9E5;
-  --sidebar-muted:    #636B75;
-  --sidebar-hover:    #14181F;
-  --sidebar-active:   #14181F;
-  --sidebar-accent:   #3FB950;
+  --sidebar-bg:       #FAF9F6;
+  --sidebar-border:   #E5E2D9;
+  --sidebar-fg:       #161614;
+  --sidebar-muted:    #6E6A61;
+  --sidebar-hover:    #EFECE4;
+  --sidebar-active:   #ECE9E0;
+  --sidebar-accent:   #4A6741;
   --sidebar-width:    58px;
 
-  --input-bg:         #FAFBFC;
-  --input-border:     #D0D5DD;
-  --input-text:       #0D1117;
+  --input-bg:         #FFFFFF;
+  --input-border:     #DDD9D0;
+  --input-text:       #161614;
 
-  --accent:           #1A7F37;
-  --accent-hover:     #15692E;
-  --accent-light:     #EAFBEE;
-  --accent-border:    #B3E8C3;
-  --accent-text:      #1A7F37;
+  --accent:           #4A6741;
+  --accent-hover:     #3A5332;
+  --accent-light:     #F1F5EF;
+  --accent-border:    #CCD9C7;
+  --accent-text:      #3B5434;
 
-  --text-main:        #0D1117;
-  --text-muted:       #57606A;
-  --text-subtle:      #8B949E;
+  --text-main:        #161614;
+  --text-muted:       #5F5C54;
+  --text-subtle:      #878379;
 
   /* Aliases pour compat pages existantes */
   --primary:          var(--accent);
@@ -45,46 +45,46 @@
   --border:           var(--card-border);
   --tint:             var(--accent);
 
-  /* Ombres light */
-  --shadow-xs:  0 1px 2px 0 rgba(0,0,0,.05);
-  --shadow-sm:  0 1px 3px 0 rgba(0,0,0,.08), 0 1px 2px -1px rgba(0,0,0,.06);
-  --shadow-md:  0 4px 6px -1px rgba(0,0,0,.08), 0 2px 4px -2px rgba(0,0,0,.06);
-  --shadow-lg:  0 10px 15px -3px rgba(0,0,0,.08), 0 4px 6px -4px rgba(0,0,0,.05);
-  --shadow-xl:  0 20px 25px -5px rgba(0,0,0,.10), 0 8px 10px -6px rgba(0,0,0,.06);
+  /* Ombres légères et contenues */
+  --shadow-xs:  0 1px 2px 0 rgba(22,22,20,.03);
+  --shadow-sm:  0 1px 2px 0 rgba(22,22,20,.05);
+  --shadow-md:  0 4px 10px -2px rgba(22,22,20,.06);
+  --shadow-lg:  0 10px 18px -4px rgba(22,22,20,.08);
+  --shadow-xl:  0 18px 28px -6px rgba(22,22,20,.10);
 }
 
-/* ─── Thème sombre ── */
+/* ─── Thème sombre (Ébène mat Kanto MG) ── */
 .dark, [data-theme="dark"] {
-  --background:       #090C10;
-  --surface:          #0D1117;
-  --foreground:       #E6EDF3;
+  --background:       #0D0D0B;
+  --surface:          #141412;
+  --foreground:       #F0EFEA;
 
-  --card:             #0D1117;
-  --card-hover:       #161B22;
-  --card-border:      #21262D;
+  --card:             #141412;
+  --card-hover:       #1B1B18;
+  --card-border:      #262520;
 
-  --sidebar-bg:       #080A0D;
-  --sidebar-border:   #12161B;
-  --sidebar-fg:       #CDD9E5;
-  --sidebar-muted:    #525A63;
-  --sidebar-hover:    #0D1117;
-  --sidebar-active:   #0D1117;
-  --sidebar-accent:   #3FB950;
+  --sidebar-bg:       #11110F;
+  --sidebar-border:   #22211C;
+  --sidebar-fg:       #F0EFEA;
+  --sidebar-muted:    #7C7970;
+  --sidebar-hover:    #1A1A17;
+  --sidebar-active:   #1F1F1B;
+  --sidebar-accent:   #6B9E61;
   --sidebar-width:    58px;
 
-  --input-bg:         #0D1117;
-  --input-border:     #30363D;
-  --input-text:       #E6EDF3;
+  --input-bg:         #161613;
+  --input-border:     #2C2A24;
+  --input-text:       #F0EFEA;
 
-  --accent:           #3FB950;
-  --accent-hover:     #2EA043;
-  --accent-light:     #04260F;
-  --accent-border:    #1A7F37;
-  --accent-text:      #56D364;
+  --accent:           #6B9E61;
+  --accent-hover:     #56794C;
+  --accent-light:     #182117;
+  --accent-border:    #2D3D2B;
+  --accent-text:      #84B77A;
 
-  --text-main:        #E6EDF3;
-  --text-muted:       #8B949E;
-  --text-subtle:      #6E7681;
+  --text-main:        #F0EFEA;
+  --text-muted:       #9E9A90;
+  --text-subtle:      #75726A;
 
   /* Aliases dark */
   --primary:          var(--accent);
@@ -96,12 +96,12 @@
   --border:           var(--card-border);
   --tint:             var(--accent);
 
-  /* Ombres dark (moins visibles) */
+  /* Ombres dark contenues */
   --shadow-xs:  0 1px 2px 0 rgba(0,0,0,.20);
-  --shadow-sm:  0 1px 3px 0 rgba(0,0,0,.30), 0 1px 2px -1px rgba(0,0,0,.25);
-  --shadow-md:  0 4px 6px -1px rgba(0,0,0,.35), 0 2px 4px -2px rgba(0,0,0,.30);
-  --shadow-lg:  0 10px 15px -3px rgba(0,0,0,.40), 0 4px 6px -4px rgba(0,0,0,.30);
-  --shadow-xl:  0 20px 25px -5px rgba(0,0,0,.50), 0 8px 10px -6px rgba(0,0,0,.35);
+  --shadow-sm:  0 1px 3px 0 rgba(0,0,0,.28);
+  --shadow-md:  0 4px 10px -2px rgba(0,0,0,.35);
+  --shadow-lg:  0 10px 18px -4px rgba(0,0,0,.40);
+  --shadow-xl:  0 18px 28px -6px rgba(0,0,0,.48);
 }
 
 @theme inline {
