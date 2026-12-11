@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AdminShell } from '@/components/layout/AdminShell';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button, Modal, Pagination } from '@/components/ui';
 import { useToast } from '@/lib/hooks/useToast';
 import {
   partnersAdminService,
   PartnerItem,
   PartnerStatus,
+  PartnerType,
 } from '@/services/partners.service';
 import {
   Building2,
@@ -19,53 +22,147 @@ import {
   KeyRound,
   Calendar,
   RefreshCw,
-  Loader2,
   ShieldCheck,
   Ban,
+  Eye,
+  RotateCcw,
 } from 'lucide-react';
+
+const PAGE_LIMIT = 15;
+
+const PARTNER_TYPE_LABELS: Record<PartnerType, string> = {
+  ASSOCIATION: 'Association',
+  COMPANY: 'Entreprise',
+  INSTITUTION: 'Institution',
+  INDEPENDENT_ORGANIZER: 'Organisateur indépendant',
+  DEVELOPER: 'Développeur',
+  OTHER: 'Autre',
+};
+
+function getPartnerStatusBadge(status: PartnerStatus) {
+  switch (status) {
+    case 'VERIFIED':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+          <CheckCircle2 size={12} />
+          Vérifié
+        </span>
+      );
+    case 'PENDING_VERIFICATION':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+          <Clock size={12} />
+          En attente
+        </span>
+      );
+    case 'SUSPENDED':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
+          <Ban size={12} />
+          Suspendu
+        </span>
+      );
+    case 'REJECTED':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-700 dark:text-red-400 border border-red-500/20">
+          <XCircle size={12} />
+          Refusé
+        </span>
+      );
+  }
+}
 
 export default function PartnersAdminPage() {
   const { toast } = useToast();
+  const toastRef = useRef(toast);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
 
   const [partners, setPartners] = useState<PartnerItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Filtres
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
-  // Modal modération
+  const [detailPartner, setDetailPartner] = useState<PartnerItem | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+
   const [selectedPartner, setSelectedPartner] = useState<PartnerItem | null>(null);
-  const [modalAction, setModalAction] = useState<'VERIFY' | 'REJECT' | 'SUSPEND' | null>(null);
+  const [modalAction, setModalAction] = useState<'VERIFY' | 'REJECT' | 'SUSPEND' | null>(
+    null,
+  );
   const [rejectionReason, setRejectionReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (search === debouncedSearch) return;
+    const timer = setTimeout(() => {
+      setPage(1);
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, debouncedSearch]);
+
   const fetchPartners = useCallback(async () => {
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       const res = await partnersAdminService.getPartners({
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         status: statusFilter !== 'ALL' ? (statusFilter as PartnerStatus) : undefined,
         page,
-        limit: 15,
+        limit: PAGE_LIMIT,
       });
       setPartners(res.items || []);
       setTotal(res.pagination?.total || 0);
       setTotalPages(res.pagination?.totalPages || 1);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Impossible de récupérer les partenaires.';
-      toast.error(msg);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de récupérer les organisations partenaires.';
+      setErrorMessage(msg);
+      toastRef.current.error(msg);
     } finally {
       setIsLoading(false);
     }
-  }, [search, statusFilter, page, toast]);
+  }, [debouncedSearch, statusFilter, page]);
 
   useEffect(() => {
-    fetchPartners();
+    void fetchPartners();
   }, [fetchPartners]);
+
+  const hasActiveFilters = Boolean(search.trim() || statusFilter !== 'ALL');
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setDebouncedSearch('');
+    setStatusFilter('ALL');
+    setPage(1);
+  };
+
+  const handleOpenDetails = async (partner: PartnerItem) => {
+    setDetailPartner(partner);
+    setIsLoadingDetail(true);
+    try {
+      const fresh = await partnersAdminService.getPartnerDetails(partner.id);
+      setDetailPartner(fresh);
+    } catch (err: unknown) {
+      toastRef.current.error(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger les détails complets.',
+      );
+    } finally {
+      setIsLoadingDetail(false);
+    }
+  };
 
   const handleAction = async () => {
     if (!selectedPartner || !modalAction) return;
@@ -76,7 +173,9 @@ export default function PartnersAdminPage() {
     else targetStatus = 'SUSPENDED';
 
     if (modalAction === 'REJECT' && !rejectionReason.trim()) {
-      toast.warning('Veuillez préciser la raison du rejet pour informer l’organisation.');
+      toastRef.current.warning(
+        'Veuillez préciser la raison du rejet pour informer l’organisation.',
+      );
       return;
     }
 
@@ -87,76 +186,90 @@ export default function PartnersAdminPage() {
         rejectionReason: rejectionReason.trim() || undefined,
       });
 
-      toast.success(`Le partenaire ${selectedPartner.name} est maintenant : ${targetStatus}`);
+      toastRef.current.success(
+        `Statut de « ${selectedPartner.name} » mis à jour : ${
+          targetStatus === 'VERIFIED'
+            ? 'Vérifié'
+            : targetStatus === 'SUSPENDED'
+            ? 'Suspendu'
+            : 'Refusé'
+        }.`,
+      );
 
       setSelectedPartner(null);
       setModalAction(null);
       setRejectionReason('');
-      fetchPartners();
+      await fetchPartners();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Une erreur est survenue lors de la mise à jour.';
-      toast.error(msg);
+      toastRef.current.error(
+        err instanceof Error
+          ? err.message
+          : 'Une erreur est survenue lors de la mise à jour.',
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const getStatusBadge = (status: PartnerStatus) => {
-    switch (status) {
-      case 'VERIFIED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Vérifié & Actif
-          </span>
-        );
-      case 'PENDING_VERIFICATION':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-            <Clock className="w-3.5 h-3.5" /> En attente de validation
-          </span>
-        );
-      case 'SUSPENDED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-            <Ban className="w-3.5 h-3.5" /> Suspendu
-          </span>
-        );
-      case 'REJECTED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30">
-            <XCircle className="w-3.5 h-3.5" /> Refusé
-          </span>
-        );
-    }
+  const openActionModal = (
+    partner: PartnerItem,
+    action: 'VERIFY' | 'REJECT' | 'SUSPEND',
+  ) => {
+    setSelectedPartner(partner);
+    setModalAction(action);
+    setRejectionReason(partner.rejectionReason || '');
   };
 
   return (
     <AdminShell>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-zinc-100">Organisations Partenaires & API</h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Gestion des associations, entreprises et tiers autorisés à publier des événements et utiliser l&apos;API Partenaires.
-          </p>
-        </div>
-        {/* Barre de contrôle et filtres */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-zinc-900/60 border border-zinc-800 p-4 rounded-xl">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+      <div className="space-y-5 pb-8">
+        <PageHeader
+          title="Organisations Partenaires & API"
+          description="Validation des associations, institutions et éditeurs tiers autorisés à publier via le portail ou l’API Partenaires."
+          badge={
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium border border-[var(--card-border)] bg-[var(--card)] text-[var(--text-muted)] tabular-nums">
+              {total} {total > 1 ? 'organisations' : 'organisation'}
+            </span>
+          }
+          actions={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void fetchPartners()}
+              disabled={isLoading}
+              leftIcon={<RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />}
+            >
+              Actualiser
+            </Button>
+          }
+        />
+
+        {/* Barre de filtres */}
+        <div className="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="relative flex-1 sm:max-w-md">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] pointer-events-none"
+            />
             <input
               type="text"
-              placeholder="Rechercher par nom, email, identifiant..."
+              placeholder="Rechercher par nom, e-mail ou identifiant..."
+              aria-label="Rechercher une organisation"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-zinc-800/80 border border-zinc-700/60 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] placeholder-[var(--text-subtle)] outline-none focus:border-[var(--accent)]"
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 bg-zinc-800/80 border border-zinc-700/60 rounded-lg text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filtrer par statut d'organisation"
+              className="px-3 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] outline-none focus:border-[var(--accent)] cursor-pointer"
             >
               <option value="ALL">Tous les statuts</option>
               <option value="PENDING_VERIFICATION">En attente de validation</option>
@@ -165,279 +278,539 @@ export default function PartnersAdminPage() {
               <option value="REJECTED">Refusés</option>
             </select>
 
-            <button
-              onClick={fetchPartners}
-              disabled={isLoading}
-              className="flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-medium rounded-lg border border-zinc-700 transition"
-            >
-              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-              Actualiser
-            </button>
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                leftIcon={<RotateCcw size={13} />}
+              >
+                Réinitialiser
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* Tableau des partenaires */}
-        <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl overflow-hidden shadow-sm">
-          {isLoading ? (
-            <div className="py-20 flex flex-col items-center justify-center text-zinc-400 gap-3">
-              <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-              <p className="text-sm">Chargement des organisations partenaires...</p>
+        {/* Corps principal */}
+        {isLoading ? (
+          <div className="p-12 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center space-y-2">
+            <RefreshCw size={22} className="mx-auto animate-spin text-[var(--accent)]" />
+            <p className="text-xs text-[var(--text-muted)]">
+              Chargement des organisations partenaires...
+            </p>
+          </div>
+        ) : errorMessage ? (
+          <div className="p-8 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center space-y-3">
+            <AlertTriangle size={28} className="mx-auto text-red-500" />
+            <div>
+              <p className="text-sm font-semibold text-[var(--foreground)]">
+                Impossible de charger les partenaires
+              </p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">{errorMessage}</p>
             </div>
-          ) : partners.length === 0 ? (
-            <div className="py-16 flex flex-col items-center justify-center text-zinc-500 gap-2">
-              <Building2 className="w-10 h-10 text-zinc-600 stroke-1" />
-              <p className="text-base font-medium text-zinc-300">Aucun partenaire trouvé</p>
-              <p className="text-sm">Modifiez vos critères de recherche ou réinitialisez le filtre.</p>
+            <Button variant="outline" size="sm" onClick={() => void fetchPartners()}>
+              Réessayer
+            </Button>
+          </div>
+        ) : partners.length === 0 ? (
+          <div className="p-12 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center space-y-3">
+            <Building2 size={28} className="mx-auto text-[var(--text-subtle)]" />
+            <div>
+              <p className="text-sm font-semibold text-[var(--foreground)]">
+                Aucune organisation trouvée
+              </p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                {hasActiveFilters
+                  ? 'Aucun partenaire ne correspond aux critères sélectionnés.'
+                  : 'Aucune organisation inscrite pour le moment.'}
+              </p>
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-zinc-300">
-                <thead className="bg-zinc-800/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-zinc-800">
-                  <tr>
-                    <th className="px-5 py-3.5">Organisation</th>
-                    <th className="px-4 py-3.5">Type</th>
-                    <th className="px-4 py-3.5">Contact</th>
-                    <th className="px-4 py-3.5">Statut</th>
-                    <th className="px-4 py-3.5 text-center">Événements</th>
-                    <th className="px-4 py-3.5 text-center">Clés API</th>
-                    <th className="px-5 py-3.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/60">
-                  {partners.map((partner) => (
-                    <tr key={partner.id} className="hover:bg-zinc-800/30 transition">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-lg bg-zinc-800 border border-zinc-700/80 flex items-center justify-center text-zinc-300 font-bold shrink-0">
-                            {partner.logoUrl ? (
-                              /* eslint-disable-next-line @next/next/no-img-element */
-                              <img
-                                src={partner.logoUrl}
-                                alt={partner.name}
-                                className="w-full h-full object-cover rounded-lg"
-                              />
-                            ) : (
-                              partner.name.slice(0, 2).toUpperCase()
-                            )}
-                          </div>
-                          <div>
-                            <div className="font-semibold text-zinc-100 flex items-center gap-2">
-                              {partner.name}
-                              {partner.websiteUrl && (
-                                <a
-                                  href={partner.websiteUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-zinc-500 hover:text-emerald-400 transition"
-                                >
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </a>
+            {hasActiveFilters && (
+              <Button variant="outline" size="sm" onClick={handleResetFilters}>
+                Effacer les filtres
+              </Button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Vue mobile (< md) */}
+            <div className="grid grid-cols-1 gap-3 md:hidden">
+              {partners.map((partner) => (
+                <div
+                  key={partner.id}
+                  className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-[var(--foreground)] truncate">
+                          {partner.name}
+                        </span>
+                        {partner.websiteUrl && (
+                          <a
+                            href={partner.websiteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Site web de ${partner.name}`}
+                            className="text-[var(--text-muted)] hover:text-[var(--accent)]"
+                          >
+                            <ExternalLink size={13} />
+                          </a>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                        {partner.email}
+                      </p>
+                    </div>
+                    {getPartnerStatusBadge(partner.status)}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+                    <span className="px-2 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--card-border)] text-[11px]">
+                      {PARTNER_TYPE_LABELS[partner.type] || partner.type}
+                    </span>
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Calendar size={12} /> {partner._count?.events ?? 0} évts
+                    </span>
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <KeyRound size={12} /> {partner._count?.apiKeys ?? 0} clés API
+                    </span>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-end gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void handleOpenDetails(partner)}
+                      leftIcon={<Eye size={13} />}
+                    >
+                      Détails
+                    </Button>
+                    {partner.status !== 'VERIFIED' && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => openActionModal(partner, 'VERIFY')}
+                        leftIcon={<ShieldCheck size={13} />}
+                      >
+                        Valider
+                      </Button>
+                    )}
+                    {partner.status !== 'SUSPENDED' && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openActionModal(partner, 'SUSPEND')}
+                        leftIcon={<Ban size={13} />}
+                      >
+                        Suspendre
+                      </Button>
+                    )}
+                    {partner.status !== 'REJECTED' && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => openActionModal(partner, 'REJECT')}
+                        leftIcon={<XCircle size={13} />}
+                      >
+                        Rejeter
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Tableau tablette & bureau (md+) */}
+            <div className="hidden md:block rounded-xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--card-border)] bg-[var(--input-bg)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
+                      <th className="py-3 px-4">Organisation</th>
+                      <th className="py-3 px-4">Type</th>
+                      <th className="py-3 px-4 hidden lg:table-cell">Contact</th>
+                      <th className="py-3 px-4">Statut</th>
+                      <th className="py-3 px-4 text-center">Événements</th>
+                      <th className="py-3 px-4 text-center">Clés API</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--card-border)]">
+                    {partners.map((partner) => (
+                      <tr
+                        key={partner.id}
+                        className="hover:bg-[var(--card-hover)] transition-colors"
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--accent-light)] text-[var(--accent-text)] flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
+                              {partner.logoUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={partner.logoUrl}
+                                  alt={partner.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                partner.name.slice(0, 2).toUpperCase()
                               )}
                             </div>
-                            <div className="text-xs text-zinc-500 font-mono">
-                              /partners/{partner.slug}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[var(--foreground)] flex items-center gap-1.5">
+                                <span className="truncate max-w-[190px]">{partner.name}</span>
+                                {partner.websiteUrl && (
+                                  <a
+                                    href={partner.websiteUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`Site web de ${partner.name}`}
+                                    className="text-[var(--text-subtle)] hover:text-[var(--accent)]"
+                                  >
+                                    <ExternalLink size={12} />
+                                  </a>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-mono text-[var(--text-subtle)]">
+                                /partners/{partner.slug}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 text-xs font-medium text-zinc-400">
-                        {partner.type}
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="text-xs text-zinc-200">{partner.email}</div>
-                        {partner.phone && (
-                          <div className="text-xs text-zinc-500">{partner.phone}</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-4">
-                        {getStatusBadge(partner.status)}
-                      </td>
-                      <td className="px-4 py-4 text-center">
-                        <span className="inline-flex items-center gap-1 text-xs text-zinc-300 font-medium">
-                          <Calendar className="w-3.5 h-3.5 text-zinc-500" />
-                          {partner._count?.events || 0}
-                        </span>
-                      </td>
-                      <td className="px-4 py-4 text-center">
-                        <span className="inline-flex items-center gap-1 text-xs text-zinc-300 font-medium">
-                          <KeyRound className="w-3.5 h-3.5 text-amber-500/80" />
-                          {partner._count?.apiKeys || 0}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {partner.status !== 'VERIFIED' && (
-                            <button
-                              onClick={() => {
-                                setSelectedPartner(partner);
-                                setModalAction('VERIFY');
-                              }}
-                              className="px-2.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-medium rounded-md border border-emerald-500/30 transition flex items-center gap-1"
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              Valider
-                            </button>
-                          )}
-                          {partner.status !== 'SUSPENDED' && (
-                            <button
-                              onClick={() => {
-                                setSelectedPartner(partner);
-                                setModalAction('SUSPEND');
-                              }}
-                              className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium rounded-md border border-zinc-700 transition flex items-center gap-1"
-                            >
-                              <Ban className="w-3.5 h-3.5 text-rose-400" />
-                              Suspendre
-                            </button>
-                          )}
-                          {partner.status !== 'REJECTED' && (
-                            <button
-                              onClick={() => {
-                                setSelectedPartner(partner);
-                                setModalAction('REJECT');
-                              }}
-                              className="px-2.5 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-300 text-xs font-medium rounded-md border border-red-500/30 transition flex items-center gap-1"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                              Rejeter
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                        </td>
 
-          {/* Pagination */}
-          {!isLoading && totalPages > 1 && (
-            <div className="flex items-center justify-between px-5 py-3 border-t border-zinc-800 bg-zinc-900/40 text-xs text-zinc-400">
-              <div>
-                Total : <span className="text-zinc-200 font-semibold">{total}</span> organisations
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 rounded border border-zinc-700 transition"
-                >
-                  Précédent
-                </button>
-                <span>
-                  Page {page} sur {totalPages}
-                </span>
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 rounded border border-zinc-700 transition"
-                >
-                  Suivant
-                </button>
+                        <td className="py-3 px-4 whitespace-nowrap text-[var(--text-muted)]">
+                          {PARTNER_TYPE_LABELS[partner.type] || partner.type}
+                        </td>
+
+                        <td className="py-3 px-4 hidden lg:table-cell">
+                          <div className="text-[var(--foreground)]">{partner.email}</div>
+                          {partner.phone && (
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {partner.phone}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {getPartnerStatusBadge(partner.status)}
+                        </td>
+
+                        <td className="py-3 px-4 text-center whitespace-nowrap tabular-nums">
+                          <span className="inline-flex items-center gap-1 text-[var(--foreground)] font-medium">
+                            <Calendar size={12} className="text-[var(--text-subtle)]" />
+                            {partner._count?.events ?? 0}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-4 text-center whitespace-nowrap tabular-nums">
+                          <span className="inline-flex items-center gap-1 text-[var(--foreground)] font-medium">
+                            <KeyRound size={12} className="text-amber-500" />
+                            {partner._count?.apiKeys ?? 0}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenDetails(partner)}
+                              aria-label={`Consulter la fiche de ${partner.name}`}
+                              title="Fiche organisation"
+                              className="p-1.5 rounded-lg border border-[var(--card-border)] hover:bg-[var(--input-bg)] text-[var(--text-muted)]"
+                            >
+                              <Eye size={14} />
+                            </button>
+                            {partner.status !== 'VERIFIED' && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() => openActionModal(partner, 'VERIFY')}
+                                leftIcon={<ShieldCheck size={12} />}
+                              >
+                                Valider
+                              </Button>
+                            )}
+                            {partner.status !== 'SUSPENDED' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openActionModal(partner, 'SUSPEND')}
+                                leftIcon={<Ban size={12} />}
+                              >
+                                Suspendre
+                              </Button>
+                            )}
+                            {partner.status !== 'REJECTED' && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => openActionModal(partner, 'REJECT')}
+                                leftIcon={<XCircle size={12} />}
+                              >
+                                Rejeter
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
-          )}
-        </div>
 
-        {/* Modal de décision de modération */}
-        {selectedPartner && modalAction && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
-              <div>
-                <h3 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
-                  {modalAction === 'VERIFY' && (
-                    <>
-                      <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                      Valider l’organisation partenaire
-                    </>
-                  )}
-                  {modalAction === 'SUSPEND' && (
-                    <>
-                      <AlertTriangle className="w-5 h-5 text-amber-400" />
-                      Suspendre le compte partenaire
-                    </>
-                  )}
-                  {modalAction === 'REJECT' && (
-                    <>
-                      <XCircle className="w-5 h-5 text-red-400" />
-                      Rejeter le dossier partenaire
-                    </>
-                  )}
-                </h3>
-                <p className="text-sm text-zinc-400 mt-1">
-                  Organisation :{' '}
-                  <span className="font-semibold text-zinc-200">{selectedPartner.name}</span> (
-                  {selectedPartner.email})
-                </p>
-              </div>
+            <Pagination
+              currentPage={page}
+              totalPages={totalPages}
+              totalCount={total}
+              pageSize={PAGE_LIMIT}
+              onPageChange={setPage}
+              isLoading={isLoading}
+              itemLabel="organisations"
+            />
+          </>
+        )}
+      </div>
 
-              {modalAction === 'VERIFY' && (
-                <p className="text-sm text-zinc-300 leading-relaxed bg-emerald-950/20 border border-emerald-900/30 p-3.5 rounded-xl">
-                  En validant ce partenaire, il aura accès à son espace organisateur, pourra générer
-                  des clés API en environnement Live et soumettre des événements pour modération.
-                </p>
-              )}
-
-              {modalAction === 'SUSPEND' && (
-                <p className="text-sm text-zinc-300 leading-relaxed bg-amber-950/20 border border-amber-900/30 p-3.5 rounded-xl">
-                  La suspension révoquera temporairement l&apos;accès de l&apos;organisation à l&apos;API et
-                  désactivera la synchronisation de ses événements publics.
-                </p>
-              )}
-
-              {modalAction === 'REJECT' && (
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
-                    Motif du rejet (obligatoire)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={rejectionReason}
-                    onChange={(e) => setRejectionReason(e.target.value)}
-                    placeholder="Ex: Justificatif d’association manquant ou coordonnées professionnelles non vérifiables..."
-                    className="w-full p-3 bg-zinc-800/80 border border-zinc-700 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500/50"
-                  />
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  disabled={isSubmitting}
+      {/* Modale Fiche Organisation */}
+      <Modal
+        isOpen={Boolean(detailPartner)}
+        onClose={() => setDetailPartner(null)}
+        title={detailPartner?.name || 'Fiche organisation'}
+        subtitle={
+          detailPartner
+            ? `${PARTNER_TYPE_LABELS[detailPartner.type] || detailPartner.type} · /partners/${detailPartner.slug}`
+            : undefined
+        }
+        maxWidth="2xl"
+        footer={
+          detailPartner ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setDetailPartner(null)}>
+                Fermer
+              </Button>
+              {detailPartner.status !== 'VERIFIED' && (
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => {
-                    setSelectedPartner(null);
-                    setModalAction(null);
-                    setRejectionReason('');
+                    const p = detailPartner;
+                    setDetailPartner(null);
+                    openActionModal(p, 'VERIFY');
                   }}
-                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-medium rounded-lg border border-zinc-700 transition"
                 >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleAction}
-                  className={`px-4 py-2 text-sm font-medium rounded-lg transition flex items-center gap-2 ${
-                    modalAction === 'VERIFY'
-                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30'
-                      : modalAction === 'SUSPEND'
-                      ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                      : 'bg-red-600 hover:bg-red-500 text-white'
-                  }`}
-                >
-                  {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {modalAction === 'VERIFY'
-                    ? 'Confirmer la validation'
-                    : modalAction === 'SUSPEND'
-                    ? 'Confirmer la suspension'
-                    : 'Confirmer le rejet'}
-                </button>
+                  Valider l’organisation
+                </Button>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
+        {detailPartner && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {getPartnerStatusBadge(detailPartner.status)}
+              {isLoadingDetail && (
+                <span className="inline-flex items-center gap-1.5 text-[var(--text-subtle)]">
+                  <RefreshCw size={12} className="animate-spin" />
+                  Actualisation des détails...
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--input-bg)]">
+              <div>
+                <span className="text-[11px] text-[var(--text-subtle)] block">E-mail</span>
+                <span className="font-medium text-[var(--foreground)]">
+                  {detailPartner.email}
+                </span>
               </div>
+              <div>
+                <span className="text-[11px] text-[var(--text-subtle)] block">
+                  Téléphone
+                </span>
+                <span className="font-medium text-[var(--foreground)]">
+                  {detailPartner.phone || 'Non renseigné'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-[var(--text-subtle)] block">
+                  Site web
+                </span>
+                {detailPartner.websiteUrl ? (
+                  <a
+                    href={detailPartner.websiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
+                  >
+                    {detailPartner.websiteUrl}
+                    <ExternalLink size={11} />
+                  </a>
+                ) : (
+                  <span className="text-[var(--text-muted)]">Aucun</span>
+                )}
+              </div>
+              <div>
+                <span className="text-[11px] text-[var(--text-subtle)] block">
+                  Date d’inscription
+                </span>
+                <span className="font-medium text-[var(--foreground)]">
+                  {new Date(detailPartner.createdAt).toLocaleDateString('fr-FR')}
+                </span>
+              </div>
+            </div>
+
+            {detailPartner.description && (
+              <div className="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--input-bg)] space-y-1">
+                <span className="text-[11px] uppercase tracking-wider text-[var(--text-subtle)] font-semibold">
+                  Présentation
+                </span>
+                <p className="text-[var(--foreground)] leading-relaxed whitespace-pre-line">
+                  {detailPartner.description}
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="p-3 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center">
+                <span className="text-[11px] text-[var(--text-subtle)] block">
+                  Événements
+                </span>
+                <span className="text-lg font-bold font-mono text-[var(--foreground)]">
+                  {detailPartner._count?.events ?? 0}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center">
+                <span className="text-[11px] text-[var(--text-subtle)] block">
+                  Clés API
+                </span>
+                <span className="text-lg font-bold font-mono text-[var(--foreground)]">
+                  {detailPartner._count?.apiKeys ?? 0}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center">
+                <span className="text-[11px] text-[var(--text-subtle)] block">
+                  Campagnes
+                </span>
+                <span className="text-lg font-bold font-mono text-[var(--foreground)]">
+                  {detailPartner._count?.marketingRequests ?? 0}
+                </span>
+              </div>
+            </div>
+
+            {detailPartner.rejectionReason && (
+              <div className="p-3 rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300">
+                <strong>Motif consigné :</strong> {detailPartner.rejectionReason}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modale Décision de Modération */}
+      <Modal
+        isOpen={Boolean(selectedPartner && modalAction)}
+        onClose={() => {
+          if (!isSubmitting) {
+            setSelectedPartner(null);
+            setModalAction(null);
+            setRejectionReason('');
+          }
+        }}
+        title={
+          modalAction === 'VERIFY'
+            ? 'Valider l’organisation partenaire'
+            : modalAction === 'SUSPEND'
+            ? 'Suspendre le compte partenaire'
+            : 'Rejeter le dossier partenaire'
+        }
+        subtitle={
+          selectedPartner
+            ? `${selectedPartner.name} (${selectedPartner.email})`
+            : undefined
+        }
+        maxWidth="lg"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSubmitting}
+              onClick={() => {
+                setSelectedPartner(null);
+                setModalAction(null);
+                setRejectionReason('');
+              }}
+            >
+              Annuler
+            </Button>
+            <Button
+              variant={modalAction === 'REJECT' ? 'danger' : 'primary'}
+              size="sm"
+              isLoading={isSubmitting}
+              onClick={() => void handleAction()}
+            >
+              {modalAction === 'VERIFY'
+                ? 'Confirmer la validation'
+                : modalAction === 'SUSPEND'
+                ? 'Confirmer la suspension'
+                : 'Confirmer le rejet'}
+            </Button>
+          </div>
+        }
+      >
+        {modalAction === 'VERIFY' && (
+          <p className="text-xs leading-relaxed p-3.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">
+            En validant ce partenaire, il pourra accéder à son espace organisateur, générer
+            des clés API Live et soumettre des événements pour modération.
+          </p>
+        )}
+
+        {modalAction === 'SUSPEND' && (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed p-3.5 rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+              La suspension révoque temporairement l’accès à l’API Partenaires et met en
+              pause la synchronisation de ses événements publics.
+            </p>
+            <div>
+              <label
+                htmlFor="partner-suspend-reason"
+                className="block text-xs font-medium text-[var(--text-muted)] mb-1"
+              >
+                Motif interne ou explicatif (facultatif)
+              </label>
+              <textarea
+                id="partner-suspend-reason"
+                rows={3}
+                value={rejectionReason}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                placeholder="Ex. Anomalie technique ou vérification complémentaire requise..."
+                className="w-full p-2.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] placeholder-[var(--text-subtle)] outline-none focus:border-[var(--accent)]"
+              />
             </div>
           </div>
         )}
-      </div>
+
+        {modalAction === 'REJECT' && (
+          <div>
+            <label
+              htmlFor="partner-reject-reason"
+              className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
+            >
+              Motif du rejet (obligatoire) *
+            </label>
+            <textarea
+              id="partner-reject-reason"
+              rows={3}
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              placeholder="Ex. Justificatif d’association manquant ou coordonnées non vérifiables..."
+              className="w-full p-2.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] placeholder-[var(--text-subtle)] outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+        )}
+      </Modal>
     </AdminShell>
   );
 }

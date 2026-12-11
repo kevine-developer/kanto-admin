@@ -40,10 +40,10 @@ describe('app/events/page - Gestion des Événements & Célébrations', () => {
   it('charge et affiche la liste des événements et les métriques', async () => {
     renderWithProviders(<EventsPage />);
 
-    // Vérifie que les données d'événements apparaissent à l'écran
+    // Vérifie que les données d'événements apparaissent à l'écran (vues mobile + desktop)
     await waitFor(() => {
-      expect(screen.getByText('Asaramanitra 2026')).toBeInTheDocument();
-      expect(screen.getByText('Fanamby Ohabolana')).toBeInTheDocument();
+      expect(screen.getAllByText('Asaramanitra 2026').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Fanamby Ohabolana').length).toBeGreaterThan(0);
     });
 
     expect(eventsAdminService.getOverview).toHaveBeenCalledTimes(1);
@@ -70,7 +70,7 @@ describe('app/events/page - Gestion des Événements & Célébrations', () => {
     renderWithProviders(<EventsPage />);
 
     await waitFor(() => {
-      expect(screen.getByText('Asaramanitra 2026')).toBeInTheDocument();
+      expect(screen.getAllByText('Asaramanitra 2026').length).toBeGreaterThan(0);
     });
 
     const createBtn = screen.getByRole('button', { name: /Créer un événement/i });
@@ -80,6 +80,30 @@ describe('app/events/page - Gestion des Événements & Célébrations', () => {
       expect(
         screen.getByRole('heading', { name: /Nouvel Événement/i })
       ).toBeInTheDocument();
+    });
+  });
+
+  it('ouvre la modale de confirmation de suppression et appelle deleteEvent', async () => {
+    vi.mocked(eventsAdminService.deleteEvent).mockResolvedValue({
+      success: true,
+      action: 'DELETED',
+      message: 'Événement supprimé.',
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<EventsPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Asaramanitra 2026').length).toBeGreaterThan(0);
+    });
+
+    const deleteButtons = screen.getAllByRole('button', { name: /^Supprimer$/i });
+    await user.click(deleteButtons[0]);
+
+    const confirmBtn = screen.getByRole('button', { name: /Confirmer/i });
+    await user.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(eventsAdminService.deleteEvent).toHaveBeenCalledWith(mockEventsList[0].id);
     });
   });
 });

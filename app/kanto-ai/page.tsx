@@ -1,288 +1,420 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AdminShell } from '@/components/layout/AdminShell';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Button } from '@/components/ui/Button';
-import { useToast } from '@/lib/hooks/useToast';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  AI_LANGUAGES,
-  AI_PLATFORMS,
-  AiConversationSummary,
-  AiDeliverable,
-  AiFeatureItem,
-  AiKnowledgeDocument,
-  AiMarketingDraft,
-  AiMessageItem,
-  AiSourceTrace,
-  AiToolTrace,
-  AiUsageSummary,
-  kantoAiService,
-} from '@/services/kanto-ai.service';
-import { KnowledgePanel } from './components/KnowledgePanel';
-import { FeatureRegistryPanel } from './components/FeatureRegistryPanel';
-import { DraftsAndUsagePanel } from './components/DraftsAndUsagePanel';
-import {
-  BarChart3,
-  BookOpen,
-  Bot,
-  Check,
-  Copy,
-  Database,
-  Download,
-  FileEdit,
-  Layers,
-  MessageSquare,
-  Pencil,
   Plus,
-  RefreshCw,
-  Save,
   Search,
   Send,
   Square,
+  Copy,
+  Download,
+  Save,
+  RefreshCw,
   Trash2,
+  Pencil,
+  Check,
+  X,
+  FileText,
+  BookOpen,
+  Layers,
+  BarChart3,
+  MessageSquare,
+  PenTool,
+  Wrench,
+  AlertTriangle,
+  History,
 } from 'lucide-react';
+import {
+  kantoAiService,
+  AI_PLATFORMS,
+  AI_LANGUAGES,
+  AiConversationSummary,
+  AiConversationDetail,
+  AiDeliverable,
+  AiKnowledgeDocument,
+  AiFeatureItem,
+  AiMarketingDraft,
+  AiUsageSummary,
+  AiSourceTrace,
+  AiToolTrace,
+} from '@/services/kanto-ai.service';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { AdminShell } from '@/components/layout/AdminShell';
+import { Button, ConfirmModal } from '@/components/ui';
+import { useToast } from '@/lib/hooks/useToast';
+import { KnowledgePanel } from './components/KnowledgePanel';
+import { FeatureRegistryPanel } from './components/FeatureRegistryPanel';
+import { DraftsAndUsagePanel } from './components/DraftsAndUsagePanel';
 
-type StudioTab = 'studio' | 'knowledge' | 'features' | 'drafts';
+type WorkspaceTab = 'studio' | 'knowledge' | 'features' | 'drafts';
+type StudioPane = 'sessions' | 'chat' | 'atelier';
 
-const QUICK_STARTERS = [
+const TONE_OPTIONS = [
+  'Éditorial Kanto MG',
+  'Chaleureux & Culturel',
+  'Pédagogique',
+  'Institutionnel',
+  'Sobre & Direct',
+];
+
+const STARTER_PROMPTS = [
   {
-    label: 'Bilan bêta réel',
-    prompt:
-      'Fais-moi un point factuel sur nos métriques produit et le programme bêta Android/iOS, puis propose un post LinkedIn sobre mettant en avant la progression.',
+    label: 'Post Facebook bilingue',
+    text: 'Rédige un post Facebook bilingue (FR / MG) présentant la richesse des Ohabolana et des Angano dans Kanto MG, avec un ton authentique et un appel à l’action sobre.',
   },
   {
-    label: 'Post Proverbe (FR/MG)',
-    prompt:
-      'Recherche un proverbe malgache sur le fihavanana ou le travail dans le corpus Kanto, vérifie sa traduction exacte, et rédige un post Instagram bilingue.',
+    label: 'Script vidéo courte',
+    text: 'Propose un script de vidéo courte (Reels / TikTok, 45 secondes) expliquant un proverbe malgache connu avec sa signification culturelle et une mise en scène réaliste.',
   },
   {
-    label: 'Annonce mise à jour',
-    prompt:
-      'Consulte nos dernières versions et l’état des stores pour préparer une newsletter destinée aux bêta-testeurs iOS et Android.',
-  },
-  {
-    label: 'Retours communauté',
-    prompt:
-      'Synthétise de manière anonymisée les derniers avis et retours bêta, puis suggère 2 axes de communication prioritaires.',
+    label: 'Note d’annonce bêta',
+    text: 'Prépare une annonce concise invitant la communauté à tester les nouveautés de Kanto MG, sans surenchère marketing et en restant fidèle aux fonctionnalités disponibles.',
   },
 ];
 
-export default function KantoAiStudioPage() {
-  const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<StudioTab>('studio');
-
-  // Données partagées
-  const [conversations, setConversations] = useState<AiConversationSummary[]>([]);
-  const [activeConvId, setActiveConvId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<AiMessageItem[]>([]);
-  const [searchConv, setSearchConv] = useState('');
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameTitle, setRenameTitle] = useState('');
-
-  // Onglets gouvernance
-  const [knowledgeDocs, setKnowledgeDocs] = useState<AiKnowledgeDocument[]>([]);
-  const [features, setFeatures] = useState<AiFeatureItem[]>([]);
-  const [drafts, setDrafts] = useState<AiMarketingDraft[]>([]);
-  const [usageSummary, setUsageSummary] = useState<AiUsageSummary | null>(null);
-
-  // Paramètres conversationnels optionnels (non bloquants)
-  const [platform, setPlatform] = useState('FACEBOOK');
-  const [language, setLanguage] = useState('BILINGUAL');
-  const [tone, setTone] = useState('EDITORIAL');
-  const [objective, setObjective] = useState('');
-  const [promptInput, setPromptInput] = useState('');
-
-  // Streaming & traces temps réel
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingText, setStreamingText] = useState('');
-  const [liveSources, setLiveSources] = useState<AiSourceTrace[]>([]);
-  const [liveTools, setLiveTools] = useState<AiToolTrace[]>([]);
-  const [activeToolName, setActiveToolName] = useState<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const chatBottomRef = useRef<HTMLDivElement | null>(null);
-  const tempMsgSeqRef = useRef(0);
-
-  // Volet droit : Éditeur & Atelier de contenu
-  const [editorDeliverable, setEditorDeliverable] = useState<AiDeliverable>({
+function createEmptyDeliverable(): AiDeliverable {
+  return {
     title: '',
     platform: 'FACEBOOK',
     language: 'BILINGUAL',
-    tone: 'EDITORIAL',
+    tone: 'Éditorial Kanto MG',
     body: '',
     hashtags: [],
     cta: '',
     visualConcept: '',
     visualAspectRatio: '4:5',
     imagePrompt: '',
-  });
-  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
-  const [editingMessageId, setEditingMessageId] = useState<string | undefined>(undefined);
-  const [isSavingDraft, setIsSavingDraft] = useState(false);
-  const [hashtagsText, setHashtagsText] = useState('');
-  const [showPreview, setShowPreview] = useState(false);
+  };
+}
 
-  const loadConversations = useCallback(async (query?: string) => {
+function countWords(text: string): number {
+  const cleaned = text.trim();
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).length;
+}
+
+export default function KantoAiStudioPage() {
+  const { toast } = useToast();
+  const toastRef = useRef(toast);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('studio');
+  const [studioPane, setStudioPane] = useState<StudioPane>('chat');
+  const [showTabletSessions, setShowTabletSessions] = useState(false);
+
+  const [conversations, setConversations] = useState<AiConversationSummary[]>([]);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const [conversationDetail, setConversationDetail] = useState<AiConversationDetail | null>(
+    null,
+  );
+  const [searchConv, setSearchConv] = useState('');
+  const [debouncedSearchConv, setDebouncedSearchConv] = useState('');
+
+  const [knowledgeDocs, setKnowledgeDocs] = useState<AiKnowledgeDocument[]>([]);
+  const [features, setFeatures] = useState<AiFeatureItem[]>([]);
+  const [drafts, setDrafts] = useState<AiMarketingDraft[]>([]);
+  const [usage, setUsage] = useState<AiUsageSummary | null>(null);
+
+  const [isLoadingInitial, setIsLoadingInitial] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isLoadingConv, setIsLoadingConv] = useState(false);
+
+  // Contrôles du compositeur
+  const [promptInput, setPromptInput] = useState('');
+  const [selectedPlatform, setSelectedPlatform] = useState('FACEBOOK');
+  const [selectedLanguage, setSelectedLanguage] = useState('BILINGUAL');
+  const [selectedTone, setSelectedTone] = useState('Éditorial Kanto MG');
+  const [selectedObjective, setSelectedObjective] = useState('');
+  const [selectedModel, setSelectedModel] = useState('');
+
+  // État du flux SSE
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [streamSources, setStreamSources] = useState<AiSourceTrace[]>([]);
+  const [streamTools, setStreamTools] = useState<AiToolTrace[]>([]);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Éditeur de livrable (Atelier)
+  const [editorDeliverable, setEditorDeliverable] = useState<AiDeliverable | null>(null);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [sourceMessageId, setSourceMessageId] = useState<string | null>(null);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+
+  // Renommage et suppression de session
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+  const [editingTitleValue, setEditingTitleValue] = useState('');
+  const [sessionToDelete, setSessionToDelete] = useState<AiConversationSummary | null>(null);
+  const [isDeletingSession, setIsDeletingSession] = useState(false);
+
+  useEffect(() => {
+    if (searchConv === debouncedSearchConv) return;
+    const timer = setTimeout(() => {
+      setDebouncedSearchConv(searchConv);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchConv, debouncedSearchConv]);
+
+  const loadConversations = useCallback(async (searchQuery?: string) => {
     try {
-      const list = await kantoAiService.listConversations(query);
+      const list = await kantoAiService.listConversations(searchQuery);
       setConversations(list);
       return list;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Impossible de charger les sessions.');
+    } catch (error) {
+      toastRef.current.error(
+        error instanceof Error ? error.message : 'Erreur de chargement des sessions.',
+      );
       return [];
     }
-  }, [toast]);
+  }, []);
 
   const loadGovernanceData = useCallback(async () => {
+    const [docs, feats, drfs, usg] = await Promise.all([
+      kantoAiService.listKnowledge(),
+      kantoAiService.listFeatures(),
+      kantoAiService.listDrafts(),
+      kantoAiService.getUsageSummary(30),
+    ]);
+    setKnowledgeDocs(docs);
+    setFeatures(feats);
+    setDrafts(drfs);
+    setUsage(usg);
+    setSelectedModel((prev) => prev || usg?.defaultModel || '');
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    setIsLoadingInitial(true);
+    setLoadError(null);
     try {
-      const [docs, feats, savedDrafts, usage] = await Promise.all([
-        kantoAiService.listKnowledge(),
-        kantoAiService.listFeatures(),
-        kantoAiService.listDrafts(),
-        kantoAiService.getUsageSummary(30),
+      const [list] = await Promise.all([
+        kantoAiService.listConversations(),
+        loadGovernanceData(),
       ]);
-      setKnowledgeDocs(docs);
-      setFeatures(feats);
-      setDrafts(savedDrafts);
-      setUsageSummary(usage);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erreur chargement données studio.');
+      setConversations(list);
+      if (list.length > 0) {
+        setSelectedConvId((prev) => prev || list[0].id);
+      }
+    } catch (error) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : 'Impossible d’initialiser Kanto AI Studio.';
+      setLoadError(msg);
+      toastRef.current.error(msg);
+    } finally {
+      setIsLoadingInitial(false);
     }
-  }, [toast]);
+  }, [loadGovernanceData]);
 
-  const selectConversation = useCallback(async (id: string) => {
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const isFirstSearchRun = useRef(true);
+  useEffect(() => {
+    if (isFirstSearchRun.current) {
+      isFirstSearchRun.current = false;
+      return;
+    }
+    loadConversations(debouncedSearchConv);
+  }, [debouncedSearchConv, loadConversations]);
+
+  const openConversation = useCallback(async (convId: string) => {
+    setIsLoadingConv(true);
     try {
-      const detail = await kantoAiService.getConversation(id);
-      setActiveConvId(detail.id);
-      setMessages(detail.messages || []);
-      if (detail.defaultPlatform) setPlatform(detail.defaultPlatform);
-      if (detail.defaultLanguage) setLanguage(detail.defaultLanguage);
-      if (detail.defaultTone) setTone(detail.defaultTone);
+      const detail = await kantoAiService.getConversation(convId);
+      setConversationDetail(detail);
+      if (detail.defaultPlatform) setSelectedPlatform(detail.defaultPlatform);
+      if (detail.defaultLanguage) setSelectedLanguage(detail.defaultLanguage);
+      if (detail.defaultTone) setSelectedTone(detail.defaultTone);
 
-      const lastWithDeliverable = [...(detail.messages || [])]
+      const latestWithDeliverable = [...detail.messages]
         .reverse()
-        .find((m) => m.deliverableJson);
-      if (lastWithDeliverable?.deliverableJson) {
-        const d = lastWithDeliverable.deliverableJson;
-        setEditorDeliverable(d);
-        setHashtagsText((d.hashtags || []).join(' '));
-        setEditingMessageId(lastWithDeliverable.id);
+        .find((m) => Boolean(m.deliverableJson));
+      if (latestWithDeliverable?.deliverableJson) {
+        setEditorDeliverable(latestWithDeliverable.deliverableJson);
+        setSourceMessageId(latestWithDeliverable.id);
         setEditingDraftId(null);
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Impossible d’ouvrir la session.');
+    } catch (error) {
+      toastRef.current.error(
+        error instanceof Error ? error.message : 'Erreur de chargement de la session.',
+      );
+    } finally {
+      setIsLoadingConv(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
-    async function init() {
-      const list = await loadConversations();
-      if (list.length > 0) {
-        await selectConversation(list[0].id);
-      }
-      await loadGovernanceData();
+    if (selectedConvId) {
+      openConversation(selectedConvId);
+    } else {
+      setConversationDetail(null);
     }
-    void init();
-  }, [loadConversations, selectConversation, loadGovernanceData]);
+  }, [selectedConvId, openConversation]);
 
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, streamingText]);
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [conversationDetail?.messages.length, streamingText]);
 
-  async function handleNewConversation(): Promise<string | null> {
+  const handleNewConversation = async () => {
     try {
       const created = await kantoAiService.createConversation({
         title: 'Nouvelle session éditoriale',
-        defaultPlatform: platform,
-        defaultLanguage: language,
-        defaultTone: tone,
+        defaultPlatform: selectedPlatform,
+        defaultLanguage: selectedLanguage,
+        defaultTone: selectedTone,
       });
-      await loadConversations(searchConv);
-      setActiveConvId(created.id);
-      setMessages([]);
-      setLiveSources([]);
-      setLiveTools([]);
-      return created.id;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Création de session impossible.');
-      return null;
+      await loadConversations(debouncedSearchConv);
+      setSelectedConvId(created.id);
+      setEditorDeliverable(null);
+      setEditingDraftId(null);
+      setSourceMessageId(null);
+      setActiveTab('studio');
+      setStudioPane('chat');
+      toastRef.current.success('Nouvelle session créée.');
+    } catch (error) {
+      toastRef.current.error(
+        error instanceof Error ? error.message : 'Impossible de créer une session.',
+      );
     }
-  }
+  };
 
-  async function handleRenameSubmit(id: string) {
-    if (!renameTitle.trim()) {
-      setRenamingId(null);
+  const handleConfirmDeleteConversation = async () => {
+    if (!sessionToDelete) return;
+    setIsDeletingSession(true);
+    try {
+      await kantoAiService.deleteConversation(sessionToDelete.id);
+      const updated = await loadConversations(debouncedSearchConv);
+      if (selectedConvId === sessionToDelete.id) {
+        setSelectedConvId(updated[0]?.id || null);
+        setConversationDetail(null);
+      }
+      setSessionToDelete(null);
+      toastRef.current.success('Session supprimée.');
+    } catch (error) {
+      toastRef.current.error(
+        error instanceof Error ? error.message : 'Suppression impossible.',
+      );
+    } finally {
+      setIsDeletingSession(false);
+    }
+  };
+
+  const handleRenameSubmit = async (id: string) => {
+    if (!editingTitleValue.trim()) {
+      setEditingTitleId(null);
       return;
     }
     try {
-      await kantoAiService.updateConversation(id, { title: renameTitle.trim() });
-      setRenamingId(null);
-      await loadConversations(searchConv);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Renommage impossible.');
-    }
-  }
-
-  async function handleDeleteConversation(id: string) {
-    if (!window.confirm('Supprimer cette conversation de l’historique ?')) return;
-    try {
-      await kantoAiService.deleteConversation(id);
-      const list = await loadConversations(searchConv);
-      if (activeConvId === id) {
-        if (list.length > 0) {
-          await selectConversation(list[0].id);
-        } else {
-          setActiveConvId(null);
-          setMessages([]);
-        }
+      await kantoAiService.updateConversation(id, {
+        title: editingTitleValue.trim(),
+      });
+      setEditingTitleId(null);
+      await loadConversations(debouncedSearchConv);
+      if (selectedConvId === id) {
+        await openConversation(id);
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Suppression impossible.');
+    } catch (error) {
+      toastRef.current.error(
+        error instanceof Error ? error.message : 'Renommage impossible.',
+      );
     }
-  }
+  };
 
-  function applyDeliverableToEditor(deliverable: AiDeliverable, msgId?: string, draftId?: string) {
-    setEditorDeliverable({
-      ...deliverable,
-      hashtags: deliverable.hashtags || [],
-      visualAspectRatio: deliverable.visualAspectRatio || '4:5',
-    });
-    setHashtagsText((deliverable.hashtags || []).join(' '));
-    setEditingMessageId(msgId);
-    setEditingDraftId(draftId || null);
-  }
+  const runStreamCallbacks = (convId: string) => ({
+    onChunk: (delta: string) => {
+      setStreamingText((prev) => prev + delta);
+    },
+    onSources: (sources: AiSourceTrace[]) => {
+      setStreamSources(sources);
+    },
+    onToolResult: (trace: AiToolTrace) => {
+      setStreamTools((prev) => [...prev, trace]);
+    },
+    onDeliverable: ({
+      messageId,
+      deliverable,
+    }: {
+      messageId: string;
+      deliverable: AiDeliverable;
+    }) => {
+      setEditorDeliverable(deliverable);
+      setSourceMessageId(messageId);
+      setEditingDraftId(null);
+    },
+    onDone: async () => {
+      setIsStreaming(false);
+      setStreamingText('');
+      setStreamSources([]);
+      setStreamTools([]);
+      await Promise.all([
+        openConversation(convId),
+        loadConversations(debouncedSearchConv),
+        loadGovernanceData(),
+      ]);
+    },
+    onError: (msg: string) => {
+      toastRef.current.error(msg);
+      setIsStreaming(false);
+    },
+  });
 
-  async function handleSendMessage(customPrompt?: string) {
-    const text = (customPrompt ?? promptInput).trim();
-    if (!text || isStreaming) return;
+  const handleSendMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const content = promptInput.trim();
+    if (!content || isStreaming) return;
 
-    let convId = activeConvId;
+    let convId = selectedConvId;
     if (!convId) {
-      convId = await handleNewConversation();
-      if (!convId) return;
+      try {
+        const created = await kantoAiService.createConversation({
+          title: content.slice(0, 56),
+          defaultPlatform: selectedPlatform,
+          defaultLanguage: selectedLanguage,
+          defaultTone: selectedTone,
+        });
+        convId = created.id;
+        setSelectedConvId(convId);
+        await loadConversations(debouncedSearchConv);
+      } catch (error) {
+        toastRef.current.error(
+          error instanceof Error ? error.message : 'Création de session échouée.',
+        );
+        return;
+      }
     }
 
-    if (!customPrompt) setPromptInput('');
-
-    tempMsgSeqRef.current += 1;
-    const optimisticUserMsg: AiMessageItem = {
-      id: `temp_user_${tempMsgSeqRef.current}`,
-      conversationId: convId,
-      role: 'USER',
-      content: text,
-      inputTokens: 0,
-      outputTokens: 0,
-      estimatedCostUsd: 0,
-      latencyMs: 0,
-      createdAt: '',
-    };
-
-    setMessages((prev) => [...prev, optimisticUserMsg]);
+    setPromptInput('');
     setIsStreaming(true);
     setStreamingText('');
-    setLiveSources([]);
-    setLiveTools([]);
-    setActiveToolName(null);
+    setStreamSources([]);
+    setStreamTools([]);
+    setStudioPane('chat');
+
+    setConversationDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            messages: [
+              ...prev.messages,
+              {
+                id: `temp-${Date.now()}`,
+                conversationId: convId!,
+                role: 'USER',
+                content,
+                inputTokens: 0,
+                outputTokens: 0,
+                estimatedCostUsd: 0,
+                latencyMs: 0,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          }
+        : null,
+    );
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -291,409 +423,942 @@ export default function KantoAiStudioPage() {
       await kantoAiService.streamMessage(
         convId,
         {
-          content: text,
-          platform,
-          language,
-          tone,
-          objective: objective.trim() || undefined,
+          content,
+          platform: selectedPlatform,
+          language: selectedLanguage,
+          tone: selectedTone,
+          objective: selectedObjective.trim() || undefined,
+          model: selectedModel || undefined,
         },
-        {
-          onChunk: (delta) => setStreamingText((prev) => prev + delta),
-          onSources: (sources) => setLiveSources(sources),
-          onToolCall: (call) => setActiveToolName(call.name),
-          onToolResult: (trace) => {
-            setActiveToolName(null);
-            setLiveTools((prev) => [...prev, trace]);
-          },
-          onDeliverable: ({ messageId, deliverable }) => {
-            applyDeliverableToEditor(deliverable, messageId);
-          },
-          onDone: async (payload) => {
-            if (payload.deliverable) {
-              applyDeliverableToEditor(payload.deliverable, payload.messageId);
-            }
-            await selectConversation(convId);
-            await loadConversations(searchConv);
-            await loadGovernanceData();
-          },
-          onError: (msg) => {
-            toast.error(msg);
-          },
-        },
+        runStreamCallbacks(convId),
         controller.signal,
       );
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        toast.error(err instanceof Error ? err.message : 'Erreur de génération IA.');
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') {
+        toastRef.current.error(
+          error instanceof Error ? error.message : 'Erreur lors de la génération.',
+        );
       }
-    } finally {
       setIsStreaming(false);
-      setStreamingText('');
-      setActiveToolName(null);
+    } finally {
       abortControllerRef.current = null;
     }
-  }
+  };
 
-  async function handleRegenerate() {
-    if (!activeConvId || isStreaming) return;
+  const handleStopStream = () => {
+    abortControllerRef.current?.abort();
+    setIsStreaming(false);
+  };
+
+  const handleRegenerate = async () => {
+    if (!selectedConvId || isStreaming) return;
     setIsStreaming(true);
     setStreamingText('');
-    setLiveSources([]);
-    setLiveTools([]);
-    setActiveToolName(null);
+    setStreamSources([]);
+    setStreamTools([]);
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     try {
       await kantoAiService.regenerateReply(
-        activeConvId,
-        {
-          onChunk: (delta) => setStreamingText((prev) => prev + delta),
-          onSources: (sources) => setLiveSources(sources),
-          onToolCall: (call) => setActiveToolName(call.name),
-          onToolResult: (trace) => {
-            setActiveToolName(null);
-            setLiveTools((prev) => [...prev, trace]);
-          },
-          onDeliverable: ({ messageId, deliverable }) => {
-            applyDeliverableToEditor(deliverable, messageId);
-          },
-          onDone: async () => {
-            await selectConversation(activeConvId);
-            await loadGovernanceData();
-          },
-          onError: (msg) => toast.error(msg),
-        },
+        selectedConvId,
+        runStreamCallbacks(selectedConvId),
         controller.signal,
+        selectedModel || undefined,
       );
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        toast.error(err instanceof Error ? err.message : 'Régénération impossible.');
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') {
+        toastRef.current.error(
+          error instanceof Error ? error.message : 'Régénération impossible.',
+        );
       }
-    } finally {
       setIsStreaming(false);
-      setStreamingText('');
-      setActiveToolName(null);
+    } finally {
       abortControllerRef.current = null;
     }
-  }
+  };
 
-  function handleStopGeneration() {
-    abortControllerRef.current?.abort();
-  }
-
-  async function handleSaveDraft() {
-    if (!editorDeliverable.title.trim() || !editorDeliverable.body.trim()) {
-      toast.error('Le livrable doit contenir un titre et un corps de texte.');
-      return;
-    }
-
-    const hashtags = hashtagsText
-      .split(/[\s,]+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-
+  const handleCopyText = async (text: string, label = 'Contenu') => {
     try {
-      setIsSavingDraft(true);
-      if (editingDraftId) {
-        await kantoAiService.updateDraft(editingDraftId, {
-          title: editorDeliverable.title,
-          platform: editorDeliverable.platform,
-          language: editorDeliverable.language,
-          tone: editorDeliverable.tone,
-          body: editorDeliverable.body,
-          hashtags,
-          cta: editorDeliverable.cta,
-          visualConcept: editorDeliverable.visualConcept,
-          visualAspectRatio: editorDeliverable.visualAspectRatio,
-          imagePrompt: editorDeliverable.imagePrompt,
-        });
-        toast.success('Brouillon mis à jour.');
-      } else {
-        const created = await kantoAiService.saveDraft({
-          title: editorDeliverable.title,
-          platform: editorDeliverable.platform,
-          language: editorDeliverable.language,
-          tone: editorDeliverable.tone,
-          body: editorDeliverable.body,
-          hashtags,
-          cta: editorDeliverable.cta,
-          visualConcept: editorDeliverable.visualConcept,
-          visualAspectRatio: editorDeliverable.visualAspectRatio,
-          imagePrompt: editorDeliverable.imagePrompt,
-          conversationId: activeConvId || undefined,
-          sourceMessageId: editingMessageId,
-        });
-        setEditingDraftId(created.id);
-        toast.success('Brouillon enregistré en base.');
-      }
-      await loadGovernanceData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Sauvegarde impossible.');
-    } finally {
-      setIsSavingDraft(false);
+      await navigator.clipboard.writeText(text);
+      toastRef.current.success(`${label} copié dans le presse-papiers.`);
+    } catch {
+      toastRef.current.error('Copie impossible dans ce navigateur.');
     }
-  }
+  };
 
-  function handleExport(format: 'md' | 'txt' | 'json') {
-    const hashtags = hashtagsText.trim();
-    let content = '';
-    if (format === 'json') {
-      content = JSON.stringify(
-        {
-          ...editorDeliverable,
-          hashtags: hashtags ? hashtags.split(/\s+/) : [],
-        },
-        null,
-        2,
-      );
-    } else if (format === 'md') {
-      content = `# ${editorDeliverable.title}\n\n- Plateforme : ${editorDeliverable.platform}\n- Langue : ${editorDeliverable.language}\n\n${editorDeliverable.body}\n\n${editorDeliverable.cta ? `**CTA :** ${editorDeliverable.cta}\n\n` : ''}${hashtags}\n\n---\nConcept visuel (${editorDeliverable.visualAspectRatio || '4:5'}) : ${editorDeliverable.visualConcept || '—'}\nPrompt image : ${editorDeliverable.imagePrompt || '—'}\n`;
-    } else {
-      content = `${editorDeliverable.title}\n\n${editorDeliverable.body}\n\n${editorDeliverable.cta || ''}\n${hashtags}`.trim();
-    }
+  const handleCopyFullDeliverable = async () => {
+    if (!editorDeliverable) return;
+    const parts = [
+      editorDeliverable.body,
+      editorDeliverable.cta ? `\n${editorDeliverable.cta}` : '',
+      editorDeliverable.hashtags.length > 0
+        ? `\n${editorDeliverable.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    await handleCopyText(parts, 'Livrable complet');
+  };
 
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const handleExportMarkdown = () => {
+    if (!editorDeliverable) return;
+    const md = [
+      `# ${editorDeliverable.title || 'Livrable Kanto MG'}`,
+      `- Plateforme : ${editorDeliverable.platform}`,
+      `- Langue : ${editorDeliverable.language}`,
+      editorDeliverable.tone ? `- Ton : ${editorDeliverable.tone}` : '',
+      '',
+      '## Contenu',
+      editorDeliverable.body,
+      '',
+      editorDeliverable.cta ? `## Appel à l’action\n${editorDeliverable.cta}\n` : '',
+      editorDeliverable.hashtags.length > 0
+        ? `## Hashtags\n${editorDeliverable.hashtags.join(' ')}\n`
+        : '',
+      editorDeliverable.visualConcept
+        ? `## Direction visuelle (${editorDeliverable.visualAspectRatio || 'libre'})\n${editorDeliverable.visualConcept}\n`
+        : '',
+      editorDeliverable.imagePrompt
+        ? `## Prompt visuel\n${editorDeliverable.imagePrompt}\n`
+        : '',
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `kanto-ai-${editorDeliverable.platform.toLowerCase()}.${format}`;
+    a.download = `${(editorDeliverable.title || 'livrable-kanto')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, '-')}.md`;
     a.click();
     URL.revokeObjectURL(url);
-  }
+  };
 
-  const activeConversation = useMemo(
-    () => conversations.find((c) => c.id === activeConvId) || null,
-    [conversations, activeConvId],
-  );
+  const handleSaveDraft = async (status: 'DRAFT' | 'READY' | 'APPROVED') => {
+    if (!editorDeliverable || !editorDeliverable.body.trim()) {
+      toastRef.current.error('Le corps du livrable ne peut pas être vide.');
+      return;
+    }
 
-  return (
-    <AdminShell>
-      <div className="space-y-4">
-        <PageHeader
-          title="Kanto AI Studio"
-          description="Copilote marketing et studio éditorial relié au corpus vérifié, aux métriques réelles et à la base documentaire Kanto MG."
-          icon={Bot}
-          badge={
-            usageSummary ? (
-              <span
-                className="text-[11px] font-mono px-2 py-0.5 rounded-md"
-                style={{
-                  background: 'var(--input-bg)',
-                  border: '1px solid var(--card-border)',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                {usageSummary.provider} / {usageSummary.defaultModel} •{' '}
-                {usageSummary.quota.dailyUsed}/{usageSummary.quota.dailyLimit} req aujourd&apos;hui
-              </span>
-            ) : null
-          }
-          actions={
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'studio', label: 'Studio IA', icon: MessageSquare },
-                  { id: 'knowledge', label: `Base RAG (${knowledgeDocs.length})`, icon: BookOpen },
-                  { id: 'features', label: `Registre Produit (${features.length})`, icon: Layers },
-                  { id: 'drafts', label: `Brouillons & Coûts (${drafts.length})`, icon: BarChart3 },
-                ] as const
-              ).map((tab) => {
-                const TabIcon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
-                    style={{
-                      background: isActive ? 'var(--accent)' : 'var(--card)',
-                      color: isActive ? '#FFFFFF' : 'var(--foreground)',
-                      border: `1px solid ${isActive ? 'var(--accent)' : 'var(--card-border)'}`,
-                    }}
-                  >
-                    <TabIcon size={13} />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          }
-        />
+    setIsSavingDraft(true);
+    try {
+      if (editingDraftId) {
+        await kantoAiService.updateDraft(editingDraftId, {
+          title: editorDeliverable.title || 'Sans titre',
+          platform: editorDeliverable.platform,
+          language: editorDeliverable.language,
+          tone: editorDeliverable.tone,
+          body: editorDeliverable.body,
+          hashtags: editorDeliverable.hashtags,
+          cta: editorDeliverable.cta,
+          visualConcept: editorDeliverable.visualConcept,
+          visualAspectRatio: editorDeliverable.visualAspectRatio,
+          imagePrompt: editorDeliverable.imagePrompt,
+          status,
+        });
+        toastRef.current.success('Brouillon mis à jour.');
+      } else {
+        const created = await kantoAiService.saveDraft({
+          title: editorDeliverable.title || 'Livrable Kanto MG',
+          platform: editorDeliverable.platform,
+          language: editorDeliverable.language,
+          tone: editorDeliverable.tone,
+          body: editorDeliverable.body,
+          hashtags: editorDeliverable.hashtags,
+          cta: editorDeliverable.cta,
+          visualConcept: editorDeliverable.visualConcept,
+          visualAspectRatio: editorDeliverable.visualAspectRatio,
+          imagePrompt: editorDeliverable.imagePrompt,
+          status,
+          conversationId: selectedConvId || undefined,
+          sourceMessageId: sourceMessageId || undefined,
+        });
+        setEditingDraftId(created.id);
+        toastRef.current.success(
+          status === 'APPROVED' ? 'Contenu validé et enregistré.' : 'Brouillon sauvegardé.',
+        );
+      }
+      await loadGovernanceData();
+    } catch (error) {
+      toastRef.current.error(
+        error instanceof Error ? error.message : 'Sauvegarde impossible.',
+      );
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
 
-        {activeTab === 'knowledge' && (
-          <KnowledgePanel documents={knowledgeDocs} onRefresh={loadGovernanceData} />
-        )}
+  const tabs: {
+    id: WorkspaceTab;
+    label: string;
+    count?: number;
+    icon: React.ReactNode;
+  }[] = [
+    { id: 'studio', label: 'Studio éditorial', icon: <MessageSquare size={14} /> },
+    {
+      id: 'knowledge',
+      label: 'Base documentaire',
+      count: knowledgeDocs.length,
+      icon: <BookOpen size={14} />,
+    },
+    {
+      id: 'features',
+      label: 'Registre produit',
+      count: features.length,
+      icon: <Layers size={14} />,
+    },
+    {
+      id: 'drafts',
+      label: 'Brouillons & Usage',
+      count: drafts.length,
+      icon: <BarChart3 size={14} />,
+    },
+  ];
 
-        {activeTab === 'features' && (
-          <FeatureRegistryPanel features={features} onRefresh={loadGovernanceData} />
-        )}
+  const renderSessionsColumn = (closeOnSelect = false) => (
+    <div
+      className="rounded-xl border flex flex-col overflow-hidden h-[68vh] xl:h-full"
+      style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}
+    >
+      <div
+        className="p-3 border-b space-y-2.5 shrink-0"
+        style={{ borderColor: 'var(--card-border)' }}
+      >
+        <div className="flex items-center justify-between">
+          <span
+            className="text-xs font-semibold uppercase tracking-wider"
+            style={{ color: 'var(--text-subtle)' }}
+          >
+            Sessions ({conversations.length})
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleNewConversation}
+            leftIcon={<Plus size={13} />}
+          >
+            Nouvelle
+          </Button>
+        </div>
 
-        {activeTab === 'drafts' && (
-          <DraftsAndUsagePanel
-            drafts={drafts}
-            usage={usageSummary}
-            onRefresh={loadGovernanceData}
-            onOpenInEditor={(deliverable, draftId) => {
-              applyDeliverableToEditor(deliverable, undefined, draftId);
-              setActiveTab('studio');
+        <div className="relative">
+          <Search
+            size={14}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: 'var(--text-subtle)' }}
+          />
+          <input
+            type="text"
+            value={searchConv}
+            onChange={(e) => setSearchConv(e.target.value)}
+            placeholder="Filtrer les sessions..."
+            aria-label="Filtrer les sessions"
+            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+            style={{
+              background: 'var(--input-bg)',
+              borderColor: 'var(--input-border)',
+              color: 'var(--foreground)',
             }}
           />
-        )}
+        </div>
+      </div>
 
-        {activeTab === 'studio' && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-            {/* COLONNE 1 : HISTORIQUE PERSISTANT DES SESSIONS */}
-            <aside
-              className="xl:col-span-3 rounded-xl p-3 flex flex-col gap-3"
-              style={{
-                background: 'var(--card)',
-                border: '1px solid var(--card-border)',
-                maxHeight: '78vh',
-              }}
-            >
-              <Button
-                size="sm"
-                leftIcon={<Plus size={14} />}
-                onClick={() => void handleNewConversation()}
-                className="w-full"
+      <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        {conversations.length === 0 ? (
+          <div className="py-10 px-4 text-center space-y-2">
+            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              Aucune session trouvée
+            </p>
+            <Button variant="outline" size="sm" onClick={handleNewConversation}>
+              Démarrer une session
+            </Button>
+          </div>
+        ) : (
+          conversations.map((conv) => {
+            const isSelected = conv.id === selectedConvId;
+            return (
+              <div
+                key={conv.id}
+                className="group rounded-lg px-2.5 py-2 transition-colors border"
+                style={{
+                  background: isSelected ? 'var(--accent-light)' : 'transparent',
+                  borderColor: isSelected ? 'var(--accent)' : 'transparent',
+                }}
               >
-                Nouvelle session
-              </Button>
-
-              <div className="relative">
-                <Search
-                  size={13}
-                  className="absolute left-2.5 top-2.5"
-                  style={{ color: 'var(--text-subtle)' }}
-                />
-                <input
-                  value={searchConv}
-                  onChange={(e) => {
-                    setSearchConv(e.target.value);
-                    void loadConversations(e.target.value);
-                  }}
-                  placeholder="Rechercher une session..."
-                  className="w-full rounded-lg pl-8 pr-2.5 py-1.5 text-xs"
-                  style={{
-                    background: 'var(--input-bg)',
-                    border: '1px solid var(--input-border)',
-                    color: 'var(--input-text)',
-                  }}
-                />
-              </div>
-
-              <div className="flex-1 overflow-y-auto space-y-1 pr-1">
-                {conversations.map((conv) => {
-                  const isSel = conv.id === activeConvId;
-                  return (
-                    <div
-                      key={conv.id}
-                      className="rounded-lg p-2.5 transition-colors"
-                      style={{
-                        background: isSel ? 'var(--accent-light)' : 'var(--input-bg)',
-                        border: `1px solid ${isSel ? 'var(--accent-border)' : 'var(--card-border)'}`,
+                {editingTitleId === conv.id ? (
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={editingTitleValue}
+                      onChange={(e) => setEditingTitleValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleRenameSubmit(conv.id);
+                        if (e.key === 'Escape') setEditingTitleId(null);
                       }}
+                      aria-label="Nouveau titre de la session"
+                      className="flex-1 px-2 py-1 text-xs rounded border outline-none focus:border-[var(--accent)]"
+                      style={{
+                        background: 'var(--input-bg)',
+                        borderColor: 'var(--input-border)',
+                        color: 'var(--foreground)',
+                      }}
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRenameSubmit(conv.id)}
+                      aria-label="Valider le titre"
+                      className="p-1 rounded hover:bg-[var(--card-hover)] text-emerald-600"
                     >
-                      {renamingId === conv.id ? (
-                        <div className="flex items-center gap-1">
-                          <input
-                            value={renameTitle}
-                            onChange={(e) => setRenameTitle(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') void handleRenameSubmit(conv.id);
-                              if (e.key === 'Escape') setRenamingId(null);
-                            }}
-                            autoFocus
-                            className="flex-1 rounded px-1.5 py-1 text-xs"
-                            style={{
-                              background: 'var(--surface)',
-                              border: '1px solid var(--input-border)',
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleRenameSubmit(conv.id)}
-                            className="p-1 cursor-pointer"
-                            title="Valider"
-                          >
-                            <Check size={13} />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-start justify-between gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void selectConversation(conv.id)}
-                            className="text-left flex-1 min-w-0 cursor-pointer"
-                          >
-                            <div className="text-xs font-semibold truncate">{conv.title}</div>
-                            <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                              {conv._count?.messages ?? 0} msg •{' '}
-                              {new Date(conv.lastMessageAt).toLocaleDateString('fr-FR')}
-                            </div>
-                          </button>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRenamingId(conv.id);
-                                setRenameTitle(conv.title);
-                              }}
-                              className="p-1 rounded hover:opacity-75 cursor-pointer"
-                              title="Renommer"
-                            >
-                              <Pencil size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteConversation(conv.id)}
-                              className="p-1 rounded text-red-500 hover:opacity-75 cursor-pointer"
-                              title="Supprimer"
-                            >
-                              <Trash2 size={11} />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      <Check size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTitleId(null)}
+                      aria-label="Annuler le renommage"
+                      className="p-1 rounded hover:bg-[var(--card-hover)]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedConvId(conv.id);
+                        if (closeOnSelect) {
+                          setShowTabletSessions(false);
+                          setStudioPane('chat');
+                        }
+                      }}
+                      className="flex-1 text-left min-w-0"
+                    >
+                      <p
+                        className="text-xs font-medium truncate"
+                        style={{
+                          color: isSelected ? 'var(--accent-text)' : 'var(--foreground)',
+                        }}
+                      >
+                        {conv.title}
+                      </p>
+                      <div
+                        className="flex items-center gap-2 mt-0.5 text-[11px]"
+                        style={{ color: 'var(--text-subtle)' }}
+                      >
+                        <span>{conv.defaultPlatform || 'Général'}</span>
+                        <span>·</span>
+                        <span className="tabular-nums">
+                          {conv._count?.messages ?? 0} msg
+                        </span>
+                      </div>
+                    </button>
 
-                {conversations.length === 0 && (
-                  <p className="text-xs text-center py-6" style={{ color: 'var(--text-muted)' }}>
-                    Aucune session enregistrée.
-                  </p>
+                    <div className="flex items-center gap-0.5 opacity-80 xl:opacity-0 xl:group-hover:opacity-100 transition-opacity shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTitleId(conv.id);
+                          setEditingTitleValue(conv.title);
+                        }}
+                        aria-label={`Renommer la session ${conv.title}`}
+                        title="Renommer"
+                        className="p-1 rounded hover:bg-[var(--card-hover)]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSessionToDelete(conv)}
+                        aria-label={`Supprimer la session ${conv.title}`}
+                        title="Supprimer"
+                        className="p-1 rounded hover:bg-red-500/10 text-red-600 dark:text-red-400"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
-            </aside>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 
-            {/* COLONNE 2 : CONVERSATION, STREAMING & SOURCES */}
-            <section
-              className="xl:col-span-5 rounded-xl flex flex-col"
+  const renderChatColumn = () => (
+    <div
+      className="rounded-xl border flex flex-col overflow-hidden h-[72vh] xl:h-full"
+      style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}
+    >
+      {/* En-tête de la discussion + paramètres rapides */}
+      <div
+        className="px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
+        style={{ borderColor: 'var(--card-border)', background: 'var(--input-bg)' }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setShowTabletSessions((v) => !v)}
+            className="hidden lg:inline-flex xl:hidden items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors hover:bg-[var(--card-hover)]"
+            style={{
+              background: showTabletSessions ? 'var(--accent-light)' : 'var(--card)',
+              borderColor: showTabletSessions ? 'var(--accent)' : 'var(--card-border)',
+              color: showTabletSessions ? 'var(--accent-text)' : 'var(--foreground)',
+            }}
+          >
+            <History size={13} />
+            Sessions ({conversations.length})
+          </button>
+          <span
+            className="text-xs font-semibold truncate"
+            style={{ color: 'var(--foreground)' }}
+          >
+            {conversationDetail?.title || 'Nouvel espace de rédaction'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {usage?.supportedModels && usage.supportedModels.length > 0 && (
+            <select
+              value={selectedModel}
+              onChange={(e) => setSelectedModel(e.target.value)}
+              aria-label="Modèle IA"
+              className="px-2 py-1 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
               style={{
                 background: 'var(--card)',
-                border: '1px solid var(--card-border)',
-                height: '78vh',
+                borderColor: 'var(--card-border)',
+                color: 'var(--foreground)',
               }}
             >
-              {/* Paramètres optionnels non bloquants */}
-              <div
-                className="p-3 border-b grid grid-cols-2 sm:grid-cols-4 gap-2"
-                style={{ borderColor: 'var(--card-border)' }}
+              {usage.supportedModels.map((model) => (
+                <option key={model} value={model}>
+                  {model}
+                </option>
+              ))}
+            </select>
+          )}
+          {conversationDetail && conversationDetail.messages.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRegenerate}
+              disabled={isStreaming}
+              leftIcon={<RefreshCw size={12} />}
+            >
+              Régénérer
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Historique des messages */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {isLoadingConv ? (
+          <div className="py-12 text-center space-y-2">
+            <RefreshCw
+              size={20}
+              className="mx-auto animate-spin"
+              style={{ color: 'var(--accent)' }}
+            />
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Chargement de l’échange...
+            </p>
+          </div>
+        ) : !conversationDetail || conversationDetail.messages.length === 0 ? (
+          <div className="py-6 space-y-5 max-w-lg mx-auto">
+            <div className="text-center space-y-1.5">
+              <p className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+                Rédiger un contenu ancré sur Kanto MG
+              </p>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                L’assistant s’appuie uniquement sur la base documentaire validée et le
+                registre produit afin d’éviter toute promesse inexacte.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p
+                className="text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--text-subtle)' }}
               >
+                Points de départ rapides
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                {STARTER_PROMPTS.map((starter) => (
+                  <button
+                    key={starter.label}
+                    type="button"
+                    onClick={() => setPromptInput(starter.text)}
+                    className="p-3 rounded-xl border text-left transition-colors hover:bg-[var(--card-hover)]"
+                    style={{
+                      background: 'var(--input-bg)',
+                      borderColor: 'var(--card-border)',
+                    }}
+                  >
+                    <p
+                      className="text-xs font-semibold"
+                      style={{ color: 'var(--foreground)' }}
+                    >
+                      {starter.label}
+                    </p>
+                    <p
+                      className="text-xs mt-0.5 line-clamp-2"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {starter.text}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          conversationDetail.messages.map((msg) => {
+            const isUser = msg.role === 'USER';
+            return (
+              <div
+                key={msg.id}
+                className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className="max-w-[92%] rounded-xl px-3.5 py-2.5 border text-sm leading-relaxed"
+                  style={{
+                    background: isUser ? 'var(--accent-light)' : 'var(--input-bg)',
+                    borderColor: isUser ? 'var(--accent)' : 'var(--card-border)',
+                    color: 'var(--foreground)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-4 mb-1">
+                    <span
+                      className="text-[11px] font-semibold"
+                      style={{
+                        color: isUser ? 'var(--accent-text)' : 'var(--text-subtle)',
+                      }}
+                    >
+                      {isUser ? 'Équipe Kanto MG' : 'Assistant Kanto AI'}
+                    </span>
+                    {!isUser && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(msg.content, 'Réponse')}
+                        aria-label="Copier cette réponse"
+                        title="Copier"
+                        className="p-1 rounded hover:bg-[var(--card-hover)]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <Copy size={12} />
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="whitespace-pre-wrap text-xs sm:text-[13px]">{msg.content}</p>
+
+                  {msg.sourcesJson && msg.sourcesJson.length > 0 && (
+                    <div
+                      className="mt-2.5 pt-2 border-t flex flex-wrap gap-1.5"
+                      style={{ borderColor: 'var(--card-border)' }}
+                    >
+                      {msg.sourcesJson.map((src, idx) => (
+                        <span
+                          key={`${src.documentId}-${idx}`}
+                          className="px-2 py-0.5 rounded-md border text-[11px]"
+                          style={{
+                            background: 'var(--card)',
+                            borderColor: 'var(--card-border)',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          {src.title} (v{src.version})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {msg.toolCallsJson && msg.toolCallsJson.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {msg.toolCallsJson.map((t, idx) => (
+                        <span
+                          key={`${t.toolName}-${idx}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono"
+                          style={{
+                            background: 'var(--card)',
+                            color: 'var(--text-subtle)',
+                          }}
+                        >
+                          <Wrench size={10} />
+                          {t.toolName} ({t.durationMs} ms)
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {msg.deliverableJson && (
+                    <div
+                      className="mt-2.5 pt-2 border-t flex items-center justify-between gap-2"
+                      style={{ borderColor: 'var(--card-border)' }}
+                    >
+                      <span
+                        className="text-[11px] font-medium truncate"
+                        style={{ color: 'var(--accent-text)' }}
+                      >
+                        Livrable structuré : {msg.deliverableJson.title || 'Sans titre'}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditorDeliverable(msg.deliverableJson!);
+                          setSourceMessageId(msg.id);
+                          setEditingDraftId(null);
+                          setStudioPane('atelier');
+                        }}
+                      >
+                        Ouvrir dans l’Atelier
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+
+        {isStreaming && (
+          <div className="flex flex-col items-start">
+            <div
+              className="max-w-[92%] rounded-xl px-3.5 py-2.5 border text-sm space-y-2"
+              style={{
+                background: 'var(--input-bg)',
+                borderColor: 'var(--accent)',
+                color: 'var(--foreground)',
+              }}
+            >
+              <div className="flex items-center gap-2 text-[11px] font-semibold" style={{ color: 'var(--accent-text)' }}>
+                <RefreshCw size={12} className="animate-spin" />
+                <span>Rédaction en cours...</span>
+              </div>
+              {streamTools.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {streamTools.map((t, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono"
+                      style={{ background: 'var(--card)', color: 'var(--text-subtle)' }}
+                    >
+                      <Wrench size={10} />
+                      {t.toolName}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {streamingText ? (
+                <p className="whitespace-pre-wrap text-xs sm:text-[13px]">
+                  {streamingText}
+                </p>
+              ) : null}
+              {streamSources.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {streamSources.map((s, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-0.5 rounded border text-[10px]"
+                      style={{
+                        background: 'var(--card)',
+                        borderColor: 'var(--card-border)',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      {s.title}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Compositeur */}
+      <form
+        onSubmit={handleSendMessage}
+        className="p-3 border-t space-y-2.5 shrink-0"
+        style={{ borderColor: 'var(--card-border)', background: 'var(--card)' }}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <select
+            value={selectedPlatform}
+            onChange={(e) => setSelectedPlatform(e.target.value)}
+            aria-label="Plateforme cible"
+            className="px-2.5 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+            style={{
+              background: 'var(--input-bg)',
+              borderColor: 'var(--input-border)',
+              color: 'var(--foreground)',
+            }}
+          >
+            {AI_PLATFORMS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedLanguage}
+            onChange={(e) => setSelectedLanguage(e.target.value)}
+            aria-label="Langue du contenu"
+            className="px-2.5 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+            style={{
+              background: 'var(--input-bg)',
+              borderColor: 'var(--input-border)',
+              color: 'var(--foreground)',
+            }}
+          >
+            {AI_LANGUAGES.map((l) => (
+              <option key={l.value} value={l.value}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedTone}
+            onChange={(e) => setSelectedTone(e.target.value)}
+            aria-label="Ton éditorial"
+            className="px-2.5 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+            style={{
+              background: 'var(--input-bg)',
+              borderColor: 'var(--input-border)',
+              color: 'var(--foreground)',
+            }}
+          >
+            {TONE_OPTIONS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <input
+          type="text"
+          value={selectedObjective}
+          onChange={(e) => setSelectedObjective(e.target.value)}
+          placeholder="Objectif éditorial optionnel (ex. mise en avant d’un conte, recrutement bêta...)"
+          aria-label="Objectif éditorial optionnel"
+          className="w-full px-3 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+          style={{
+            background: 'var(--input-bg)',
+            borderColor: 'var(--input-border)',
+            color: 'var(--foreground)',
+          }}
+        />
+
+        <div className="flex items-end gap-2">
+          <textarea
+            rows={2}
+            value={promptInput}
+            onChange={(e) => setPromptInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendMessage();
+              }
+            }}
+            placeholder="Décrivez le contenu ou le message à rédiger..."
+            aria-label="Prompt éditorial"
+            className="flex-1 px-3 py-2 text-xs sm:text-sm rounded-lg border outline-none focus:border-[var(--accent)] resize-none"
+            style={{
+              background: 'var(--input-bg)',
+              borderColor: 'var(--input-border)',
+              color: 'var(--foreground)',
+            }}
+          />
+
+          {isStreaming ? (
+            <Button
+              type="button"
+              variant="danger"
+              size="md"
+              onClick={handleStopStream}
+              leftIcon={<Square size={14} />}
+            >
+              Arrêter
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              disabled={!promptInput.trim()}
+              leftIcon={<Send size={14} />}
+            >
+              Générer
+            </Button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+
+  const renderAtelierColumn = () => (
+    <div
+      className="rounded-xl border flex flex-col overflow-hidden h-[72vh] xl:h-full"
+      style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}
+    >
+      <div
+        className="px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+        style={{ borderColor: 'var(--card-border)', background: 'var(--input-bg)' }}
+      >
+        <div className="flex items-center gap-2">
+          <PenTool size={14} style={{ color: 'var(--accent)' }} />
+          <span className="text-xs font-semibold" style={{ color: 'var(--foreground)' }}>
+            Atelier de révision
+          </span>
+          {editingDraftId && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent-light)] text-[var(--accent-text)]">
+              Brouillon lié
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          {editorDeliverable ? (
+            <>
+              <button
+                type="button"
+                onClick={handleCopyFullDeliverable}
+                aria-label="Copier le livrable complet"
+                title="Copier le livrable"
+                className="p-1.5 rounded-lg hover:bg-[var(--card-hover)]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <Copy size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportMarkdown}
+                aria-label="Exporter en Markdown"
+                title="Exporter .md"
+                className="p-1.5 rounded-lg hover:bg-[var(--card-hover)]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <Download size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditorDeliverable(null);
+                  setEditingDraftId(null);
+                  setSourceMessageId(null);
+                }}
+                aria-label="Fermer le livrable actif"
+                title="Fermer"
+                className="p-1.5 rounded-lg hover:bg-[var(--card-hover)]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <X size={14} />
+              </button>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setEditorDeliverable(createEmptyDeliverable());
+                setEditingDraftId(null);
+                setSourceMessageId(null);
+              }}
+              leftIcon={<Plus size={13} />}
+            >
+              Saisie manuelle
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {!editorDeliverable ? (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <FileText size={26} style={{ color: 'var(--text-subtle)' }} />
+          <div className="space-y-1 max-w-xs">
+            <p className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+              Aucun livrable sélectionné
+            </p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Générez un contenu dans la discussion ou créez un livrable vierge pour le
+              relire, l’ajuster et l’enregistrer dans les brouillons.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setEditorDeliverable(createEmptyDeliverable())}
+            leftIcon={<Plus size={13} />}
+          >
+            Créer un livrable vierge
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+            <div>
+              <label
+                htmlFor="atelier-title"
+                className="block text-[11px] font-medium mb-1"
+                style={{ color: 'var(--text-subtle)' }}
+              >
+                Titre du livrable
+              </label>
+              <input
+                id="atelier-title"
+                type="text"
+                value={editorDeliverable.title}
+                onChange={(e) =>
+                  setEditorDeliverable({ ...editorDeliverable, title: e.target.value })
+                }
+                placeholder="Ex. Campagne Ohabolana — Facebook"
+                className="w-full px-3 py-1.5 text-sm font-medium rounded-lg border outline-none focus:border-[var(--accent)]"
+                style={{
+                  background: 'var(--input-bg)',
+                  borderColor: 'var(--input-border)',
+                  color: 'var(--foreground)',
+                }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="atelier-platform"
+                  className="block text-[11px] font-medium mb-1"
+                  style={{ color: 'var(--text-subtle)' }}
+                >
+                  Plateforme
+                </label>
                 <select
-                  value={platform}
-                  onChange={(e) => setPlatform(e.target.value)}
-                  className="rounded-lg px-2 py-1.5 text-xs"
+                  id="atelier-platform"
+                  value={editorDeliverable.platform}
+                  onChange={(e) =>
+                    setEditorDeliverable({
+                      ...editorDeliverable,
+                      platform: e.target.value,
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
                   style={{
                     background: 'var(--input-bg)',
-                    border: '1px solid var(--input-border)',
-                    color: 'var(--input-text)',
+                    borderColor: 'var(--input-border)',
+                    color: 'var(--foreground)',
                   }}
-                  aria-label="Plateforme cible"
                 >
                   {AI_PLATFORMS.map((p) => (
                     <option key={p.value} value={p.value}>
@@ -701,17 +1366,30 @@ export default function KantoAiStudioPage() {
                     </option>
                   ))}
                 </select>
-
+              </div>
+              <div>
+                <label
+                  htmlFor="atelier-language"
+                  className="block text-[11px] font-medium mb-1"
+                  style={{ color: 'var(--text-subtle)' }}
+                >
+                  Langue
+                </label>
                 <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="rounded-lg px-2 py-1.5 text-xs"
+                  id="atelier-language"
+                  value={editorDeliverable.language}
+                  onChange={(e) =>
+                    setEditorDeliverable({
+                      ...editorDeliverable,
+                      language: e.target.value,
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
                   style={{
                     background: 'var(--input-bg)',
-                    border: '1px solid var(--input-border)',
-                    color: 'var(--input-text)',
+                    borderColor: 'var(--input-border)',
+                    color: 'var(--foreground)',
                   }}
-                  aria-label="Langue"
                 >
                   {AI_LANGUAGES.map((l) => (
                     <option key={l.value} value={l.value}>
@@ -719,556 +1397,402 @@ export default function KantoAiStudioPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
 
-                <select
-                  value={tone}
-                  onChange={(e) => setTone(e.target.value)}
-                  className="rounded-lg px-2 py-1.5 text-xs"
-                  style={{
-                    background: 'var(--input-bg)',
-                    border: '1px solid var(--input-border)',
-                    color: 'var(--input-text)',
-                  }}
-                  aria-label="Ton éditorial"
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label
+                  htmlFor="atelier-body"
+                  className="text-[11px] font-medium"
+                  style={{ color: 'var(--text-subtle)' }}
                 >
-                  <option value="EDITORIAL">Éditorial sobre</option>
-                  <option value="PEDAGOGICAL">Pédagogique</option>
-                  <option value="NARRATIVE">Narratif / Conte</option>
-                  <option value="INSTITUTIONAL">Institutionnel</option>
-                </select>
-
-                <input
-                  value={objective}
-                  onChange={(e) => setObjective(e.target.value)}
-                  placeholder="Objectif (optionnel)"
-                  className="rounded-lg px-2 py-1.5 text-xs"
-                  style={{
-                    background: 'var(--input-bg)',
-                    border: '1px solid var(--input-border)',
-                    color: 'var(--input-text)',
-                  }}
-                />
+                  Texte éditorial
+                </label>
+                <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-subtle)' }}>
+                  {countWords(editorDeliverable.body)} mots · {editorDeliverable.body.length}{' '}
+                  car.
+                </span>
               </div>
+              <textarea
+                id="atelier-body"
+                rows={8}
+                value={editorDeliverable.body}
+                onChange={(e) =>
+                  setEditorDeliverable({ ...editorDeliverable, body: e.target.value })
+                }
+                className="w-full px-3 py-2 text-xs sm:text-[13px] leading-relaxed rounded-lg border outline-none focus:border-[var(--accent)]"
+                style={{
+                  background: 'var(--input-bg)',
+                  borderColor: 'var(--input-border)',
+                  color: 'var(--foreground)',
+                }}
+              />
+            </div>
 
-              {/* Fil de conversation */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                {messages.length === 0 && !isStreaming && (
-                  <div className="space-y-3 py-4">
-                    <div className="text-xs font-semibold" style={{ color: 'var(--foreground)' }}>
-                      {activeConversation ? activeConversation.title : 'Démarrer avec Kanto AI'}
-                    </div>
-                    <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      Posez une question sur l’état du produit, vérifiez un proverbe du corpus ou demandez un contenu marketing adapté. Chaque chiffre et texte culturel s’appuie sur les données réelles de la base.
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                      {QUICK_STARTERS.map((st) => (
-                        <button
-                          key={st.label}
-                          type="button"
-                          onClick={() => void handleSendMessage(st.prompt)}
-                          className="text-left rounded-lg p-2.5 text-xs transition-colors cursor-pointer hover:opacity-90"
-                          style={{
-                            background: 'var(--input-bg)',
-                            border: '1px solid var(--card-border)',
-                          }}
-                        >
-                          <div className="font-semibold" style={{ color: 'var(--accent)' }}>
-                            {st.label}
-                          </div>
-                          <div className="text-[11px] mt-0.5 line-clamp-2" style={{ color: 'var(--text-muted)' }}>
-                            {st.prompt}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+            <div>
+              <label
+                htmlFor="atelier-cta"
+                className="block text-[11px] font-medium mb-1"
+                style={{ color: 'var(--text-subtle)' }}
+              >
+                Appel à l’action (CTA)
+              </label>
+              <input
+                id="atelier-cta"
+                type="text"
+                value={editorDeliverable.cta || ''}
+                onChange={(e) =>
+                  setEditorDeliverable({ ...editorDeliverable, cta: e.target.value })
+                }
+                placeholder="Ex. Découvrez l’application Kanto MG..."
+                className="w-full px-3 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+                style={{
+                  background: 'var(--input-bg)',
+                  borderColor: 'var(--input-border)',
+                  color: 'var(--foreground)',
+                }}
+              />
+            </div>
 
-                {messages.map((msg) => {
-                  const isUser = msg.role === 'USER';
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`rounded-xl p-3.5 text-xs leading-relaxed ${
-                        isUser ? 'ml-6' : 'mr-2'
-                      }`}
-                      style={{
-                        background: isUser ? 'var(--accent-light)' : 'var(--input-bg)',
-                        border: `1px solid ${isUser ? 'var(--accent-border)' : 'var(--card-border)'}`,
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="font-bold uppercase tracking-wider text-[10px]" style={{ color: isUser ? 'var(--accent-text)' : 'var(--text-muted)' }}>
-                          {isUser ? 'Administrateur' : `Kanto AI${msg.model ? ` • ${msg.model}` : ''}`}
-                        </span>
-                        {!isUser && (
-                          <div className="flex items-center gap-1.5">
-                            {msg.deliverableJson && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  applyDeliverableToEditor(msg.deliverableJson!, msg.id)
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer"
-                                style={{
-                                  background: 'var(--accent)',
-                                  color: '#FFFFFF',
-                                }}
-                              >
-                                <FileEdit size={11} />
-                                Ouvrir dans l’éditeur
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(msg.content);
-                                toast.success('Réponse copiée.');
-                              }}
-                              className="p-1 rounded hover:opacity-75 cursor-pointer"
-                              title="Copier"
-                            >
-                              <Copy size={12} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
+            <div>
+              <label
+                htmlFor="atelier-hashtags"
+                className="block text-[11px] font-medium mb-1"
+                style={{ color: 'var(--text-subtle)' }}
+              >
+                Hashtags (séparés par des espaces)
+              </label>
+              <input
+                id="atelier-hashtags"
+                type="text"
+                value={editorDeliverable.hashtags.join(' ')}
+                onChange={(e) =>
+                  setEditorDeliverable({
+                    ...editorDeliverable,
+                    hashtags: e.target.value
+                      .split(/[\s,]+/)
+                      .map((h) => h.trim())
+                      .filter(Boolean),
+                  })
+                }
+                className="w-full px-3 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+                style={{
+                  background: 'var(--input-bg)',
+                  borderColor: 'var(--input-border)',
+                  color: 'var(--foreground)',
+                }}
+              />
+            </div>
 
-                      <div className="whitespace-pre-wrap">{msg.content}</div>
+            <div>
+              <label
+                htmlFor="atelier-visual"
+                className="block text-[11px] font-medium mb-1"
+                style={{ color: 'var(--text-subtle)' }}
+              >
+                Note visuelle / Concept créatif
+              </label>
+              <textarea
+                id="atelier-visual"
+                rows={2}
+                value={editorDeliverable.visualConcept || ''}
+                onChange={(e) =>
+                  setEditorDeliverable({
+                    ...editorDeliverable,
+                    visualConcept: e.target.value,
+                  })
+                }
+                className="w-full px-3 py-1.5 text-xs rounded-lg border outline-none focus:border-[var(--accent)]"
+                style={{
+                  background: 'var(--input-bg)',
+                  borderColor: 'var(--input-border)',
+                  color: 'var(--foreground)',
+                }}
+              />
+            </div>
+          </div>
 
-                      {!isUser &&
-                        ((msg.sourcesJson && msg.sourcesJson.length > 0) ||
-                          (msg.toolCallsJson && msg.toolCallsJson.length > 0)) && (
-                          <div
-                            className="mt-2.5 pt-2 border-t flex flex-wrap gap-1.5 text-[10px]"
-                            style={{ borderColor: 'var(--card-border)', color: 'var(--text-muted)' }}
-                          >
-                            {msg.toolCallsJson?.map((t, i) => (
-                              <span
-                                key={`${t.toolName}_${i}`}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
-                                style={{ background: 'var(--card)', border: '1px solid var(--card-border)' }}
-                                title={t.summary}
-                              >
-                                <Database size={10} />
-                                {t.toolName} ({t.durationMs}ms)
-                              </span>
-                            ))}
-                            {msg.sourcesJson?.map((s, i) => (
-                              <span
-                                key={`${s.documentId}_${i}`}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
-                                style={{ background: 'var(--card)', border: '1px solid var(--card-border)' }}
-                              >
-                                <BookOpen size={10} />
-                                {s.title} (v{s.version})
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                    </div>
-                  );
-                })}
+          <div
+            className="p-3 border-t flex items-center justify-between gap-2 shrink-0"
+            style={{ borderColor: 'var(--card-border)', background: 'var(--input-bg)' }}
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              isLoading={isSavingDraft}
+              onClick={() => handleSaveDraft('DRAFT')}
+              leftIcon={<Save size={13} />}
+            >
+              Brouillon
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={isSavingDraft}
+              onClick={() => handleSaveDraft('APPROVED')}
+              leftIcon={<Check size={13} />}
+            >
+              Valider
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 
-                {isStreaming && (
-                  <div
-                    className="rounded-xl p-3.5 text-xs leading-relaxed mr-2"
-                    style={{
-                      background: 'var(--input-bg)',
-                      border: '1px solid var(--accent-border)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="font-bold uppercase tracking-wider text-[10px]" style={{ color: 'var(--accent)' }}>
-                        Kanto AI — génération en cours...
-                      </span>
-                      {activeToolName && (
-                        <span className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                          Outil : {activeToolName}...
-                        </span>
-                      )}
-                    </div>
-                    <div className="whitespace-pre-wrap">
-                      {streamingText || 'Consultation des sources et préparation de la réponse...'}
-                    </div>
-                    {(liveSources.length > 0 || liveTools.length > 0) && (
-                      <div className="mt-2 flex flex-wrap gap-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {liveTools.map((t, idx) => (
-                          <span key={idx} className="px-1.5 py-0.5 rounded border" style={{ borderColor: 'var(--card-border)' }}>
-                            {t.toolName}
-                          </span>
-                        ))}
-                        {liveSources.map((s, idx) => (
-                          <span key={idx} className="px-1.5 py-0.5 rounded border" style={{ borderColor: 'var(--card-border)' }}>
-                            RAG : {s.title}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div ref={chatBottomRef} />
-              </div>
+  return (
+    <AdminShell>
+    <div className="space-y-5 pb-6">
+      <PageHeader
+        title="Kanto AI Studio"
+        description="Rédaction bilingue FR/MG ancrée dans la documentation Kanto MG, suivi des livrables et registre produit."
+        badge={
+          usage ? (
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+                usage.isConfigured
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20'
+              }`}
+            >
+              {usage.isConfigured ? `${usage.provider} · prêt` : 'Clé IA non configurée'}
+            </span>
+          ) : undefined
+        }
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadAll}
+              disabled={isLoadingInitial}
+              leftIcon={
+                <RefreshCw size={14} className={isLoadingInitial ? 'animate-spin' : ''} />
+              }
+            >
+              Actualiser
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleNewConversation}
+              leftIcon={<Plus size={14} />}
+            >
+              Nouvelle session
+            </Button>
+          </div>
+        }
+      />
 
-              {/* Zone de saisie + Contrôles Stop / Régénérer */}
-              <div className="p-3 border-t space-y-2" style={{ borderColor: 'var(--card-border)' }}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    {isStreaming ? (
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        leftIcon={<Square size={12} />}
-                        onClick={handleStopGeneration}
-                      >
-                        Arrêter la génération
-                      </Button>
-                    ) : (
-                      messages.length > 0 && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          leftIcon={<RefreshCw size={12} />}
-                          onClick={() => void handleRegenerate()}
-                        >
-                          Régénérer
-                        </Button>
-                      )
-                    )}
-                  </div>
-                  <span className="text-[10px]" style={{ color: 'var(--text-subtle)' }}>
-                    Entrée pour envoyer • Maj+Entrée pour nouvelle ligne
-                  </span>
-                </div>
-
-                <div className="flex items-end gap-2">
-                  <textarea
-                    rows={2}
-                    value={promptInput}
-                    onChange={(e) => setPromptInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void handleSendMessage();
-                      }
-                    }}
-                    placeholder="Demandez un post, une synthèse produit ou une recherche dans le corpus..."
-                    className="flex-1 rounded-lg px-3 py-2 text-xs resize-none"
-                    style={{
-                      background: 'var(--input-bg)',
-                      border: '1px solid var(--input-border)',
-                      color: 'var(--input-text)',
-                    }}
-                  />
-                  <Button
-                    size="md"
-                    disabled={isStreaming || !promptInput.trim()}
-                    leftIcon={<Send size={14} />}
-                    onClick={() => void handleSendMessage()}
-                  >
-                    Envoyer
-                  </Button>
-                </div>
-              </div>
-            </section>
-
-            {/* COLONNE 3 : ATELIER / ÉDITEUR DE LIVRABLE & PRÉVISUALISATION LOCALE */}
-            <aside
-              className="xl:col-span-4 rounded-xl p-4 space-y-3 overflow-y-auto"
+      {/* Onglets principaux */}
+      <div
+        role="tablist"
+        aria-label="Sections de Kanto AI Studio"
+        className="flex items-center gap-1.5 overflow-x-auto pb-1"
+      >
+        {tabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors"
               style={{
-                background: 'var(--card)',
-                border: '1px solid var(--card-border)',
-                maxHeight: '78vh',
+                background: active ? 'var(--accent-light)' : 'var(--card)',
+                borderColor: active ? 'var(--accent)' : 'var(--card-border)',
+                color: active ? 'var(--accent-text)' : 'var(--text-muted)',
               }}
             >
-              <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--card-border)' }}>
-                <div className="flex items-center gap-2">
-                  <FileEdit size={15} style={{ color: 'var(--accent)' }} />
-                  <h2 className="text-sm font-semibold">Atelier & Éditeur</h2>
-                </div>
+              {tab.icon}
+              <span>{tab.label}</span>
+              {typeof tab.count === 'number' && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px] tabular-nums"
+                  style={{
+                    background: active ? 'var(--card)' : 'var(--input-bg)',
+                    color: active ? 'var(--accent-text)' : 'var(--text-subtle)',
+                  }}
+                >
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {isLoadingInitial ? (
+        <div
+          className="p-10 rounded-xl border text-center space-y-2"
+          style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}
+        >
+          <RefreshCw
+            size={22}
+            className="mx-auto animate-spin"
+            style={{ color: 'var(--accent)' }}
+          />
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Initialisation de Kanto AI Studio...
+          </p>
+        </div>
+      ) : loadError ? (
+        <div
+          className="p-8 rounded-xl border text-center space-y-3"
+          style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}
+        >
+          <AlertTriangle size={28} className="mx-auto text-red-500" />
+          <div>
+            <p className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+              Impossible de charger Kanto AI Studio
+            </p>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              {loadError}
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={loadAll}>
+            Réessayer
+          </Button>
+        </div>
+      ) : (
+        <>
+          {activeTab === 'studio' && (
+            <div className="space-y-3">
+              {/* Sélecteur de volet sur mobile & tablette portrait (< lg) */}
+              <div
+                className="grid grid-cols-3 gap-1.5 p-1 rounded-xl border lg:hidden"
+                style={{
+                  background: 'var(--card)',
+                  borderColor: 'var(--card-border)',
+                }}
+              >
                 <button
                   type="button"
-                  onClick={() => setShowPreview((p) => !p)}
-                  className="text-xs font-semibold px-2 py-1 rounded border cursor-pointer"
-                  style={{ borderColor: 'var(--card-border)' }}
+                  onClick={() => setStudioPane('sessions')}
+                  aria-pressed={studioPane === 'sessions'}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                  style={{
+                    background:
+                      studioPane === 'sessions' ? 'var(--accent-light)' : 'transparent',
+                    color:
+                      studioPane === 'sessions'
+                        ? 'var(--accent-text)'
+                        : 'var(--text-muted)',
+                  }}
                 >
-                  {showPreview ? 'Éditer' : 'Prévisualiser'}
+                  Sessions ({conversations.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioPane('chat')}
+                  aria-pressed={studioPane === 'chat'}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                  style={{
+                    background:
+                      studioPane === 'chat' ? 'var(--accent-light)' : 'transparent',
+                    color:
+                      studioPane === 'chat' ? 'var(--accent-text)' : 'var(--text-muted)',
+                  }}
+                >
+                  Discussion
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioPane('atelier')}
+                  aria-pressed={studioPane === 'atelier'}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                  style={{
+                    background:
+                      studioPane === 'atelier' ? 'var(--accent-light)' : 'transparent',
+                    color:
+                      studioPane === 'atelier'
+                        ? 'var(--accent-text)'
+                        : 'var(--text-muted)',
+                  }}
+                >
+                  Atelier{editorDeliverable ? ' •' : ''}
                 </button>
               </div>
 
-              {showPreview ? (
-                <div className="space-y-3">
-                  <div
-                    className="text-[11px] font-medium px-2.5 py-1.5 rounded border"
-                    style={{
-                      background: 'var(--input-bg)',
-                      borderColor: 'var(--card-border)',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    Prévisualisation locale ({editorDeliverable.platform}) — aucune publication automatique
-                  </div>
-                  <div
-                    className="rounded-xl p-4 space-y-2.5"
-                    style={{
-                      background: 'var(--input-bg)',
-                      border: '1px solid var(--card-border)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between text-xs font-semibold">
-                      <span>Kanto MG</span>
-                      <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {editorDeliverable.language}
-                      </span>
-                    </div>
-                    {editorDeliverable.title && (
-                      <div className="text-sm font-bold">{editorDeliverable.title}</div>
-                    )}
-                    <div className="text-xs whitespace-pre-wrap leading-relaxed">
-                      {editorDeliverable.body || 'Aucun texte dans l’éditeur.'}
-                    </div>
-                    {editorDeliverable.cta && (
-                      <div className="text-xs font-semibold pt-1" style={{ color: 'var(--accent)' }}>
-                        {editorDeliverable.cta}
-                      </div>
-                    )}
-                    {hashtagsText.trim() && (
-                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        {hashtagsText}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-medium mb-1">Plateforme</label>
-                      <select
-                        value={editorDeliverable.platform}
-                        onChange={(e) =>
-                          setEditorDeliverable((prev) => ({ ...prev, platform: e.target.value }))
-                        }
-                        className="w-full rounded-lg px-2.5 py-1.5 text-xs"
-                        style={{
-                          background: 'var(--input-bg)',
-                          border: '1px solid var(--input-border)',
-                          color: 'var(--input-text)',
-                        }}
-                      >
-                        {AI_PLATFORMS.map((p) => (
-                          <option key={p.value} value={p.value}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium mb-1">Langue</label>
-                      <select
-                        value={editorDeliverable.language}
-                        onChange={(e) =>
-                          setEditorDeliverable((prev) => ({ ...prev, language: e.target.value }))
-                        }
-                        className="w-full rounded-lg px-2.5 py-1.5 text-xs"
-                        style={{
-                          background: 'var(--input-bg)',
-                          border: '1px solid var(--input-border)',
-                          color: 'var(--input-text)',
-                        }}
-                      >
-                        {AI_LANGUAGES.map((l) => (
-                          <option key={l.value} value={l.value}>
-                            {l.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium mb-1">Titre du livrable</label>
-                    <input
-                      value={editorDeliverable.title}
-                      onChange={(e) =>
-                        setEditorDeliverable((prev) => ({ ...prev, title: e.target.value }))
-                      }
-                      placeholder="Titre éditorial..."
-                      className="w-full rounded-lg px-2.5 py-1.5 text-xs"
-                      style={{
-                        background: 'var(--input-bg)',
-                        border: '1px solid var(--input-border)',
-                        color: 'var(--input-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium mb-1">Corps du texte</label>
-                    <textarea
-                      rows={7}
-                      value={editorDeliverable.body}
-                      onChange={(e) =>
-                        setEditorDeliverable((prev) => ({ ...prev, body: e.target.value }))
-                      }
-                      placeholder="Le livrable généré apparaît ici pour retouche manuelle..."
-                      className="w-full rounded-lg px-2.5 py-2 text-xs leading-relaxed"
-                      style={{
-                        background: 'var(--input-bg)',
-                        border: '1px solid var(--input-border)',
-                        color: 'var(--input-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium mb-1">Appel à l&apos;action (CTA)</label>
-                    <input
-                      value={editorDeliverable.cta || ''}
-                      onChange={(e) =>
-                        setEditorDeliverable((prev) => ({ ...prev, cta: e.target.value }))
-                      }
-                      placeholder="Ex : Rejoindre la bêta sur app-kanto.gastsar.fr"
-                      className="w-full rounded-lg px-2.5 py-1.5 text-xs"
-                      style={{
-                        background: 'var(--input-bg)',
-                        border: '1px solid var(--input-border)',
-                        color: 'var(--input-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-medium mb-1">Hashtags</label>
-                    <input
-                      value={hashtagsText}
-                      onChange={(e) => setHashtagsText(e.target.value)}
-                      placeholder="#KantoMG #CultureMalgache"
-                      className="w-full rounded-lg px-2.5 py-1.5 text-xs"
-                      style={{
-                        background: 'var(--input-bg)',
-                        border: '1px solid var(--input-border)',
-                        color: 'var(--input-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div className="pt-2 border-t space-y-2" style={{ borderColor: 'var(--card-border)' }}>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold">Concept visuel & Prompt image</span>
-                      <input
-                        value={editorDeliverable.visualAspectRatio || '4:5'}
-                        onChange={(e) =>
-                          setEditorDeliverable((prev) => ({
-                            ...prev,
-                            visualAspectRatio: e.target.value,
-                          }))
-                        }
-                        className="w-16 text-center rounded px-1.5 py-0.5 text-[11px] font-mono"
-                        style={{
-                          background: 'var(--input-bg)',
-                          border: '1px solid var(--input-border)',
-                        }}
-                        title="Ratio recommandé"
-                      />
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={editorDeliverable.visualConcept || ''}
-                      onChange={(e) =>
-                        setEditorDeliverable((prev) => ({
-                          ...prev,
-                          visualConcept: e.target.value,
-                        }))
-                      }
-                      placeholder="Concept graphique recommandé..."
-                      className="w-full rounded-lg px-2.5 py-1.5 text-xs"
-                      style={{
-                        background: 'var(--input-bg)',
-                        border: '1px solid var(--input-border)',
-                        color: 'var(--input-text)',
-                      }}
-                    />
-                    <textarea
-                      rows={2}
-                      value={editorDeliverable.imagePrompt || ''}
-                      onChange={(e) =>
-                        setEditorDeliverable((prev) => ({
-                          ...prev,
-                          imagePrompt: e.target.value,
-                        }))
-                      }
-                      placeholder="Prompt prêt pour outil d'image..."
-                      className="w-full rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                      style={{
-                        background: 'var(--input-bg)',
-                        border: '1px solid var(--input-border)',
-                        color: 'var(--input-text)',
-                      }}
-                    />
-                  </div>
+              {/* Panneau Sessions repliable en mode tablette paysage (lg uniquement) */}
+              {showTabletSessions && (
+                <div className="hidden lg:block xl:hidden">
+                  {renderSessionsColumn(true)}
                 </div>
               )}
 
-              <div className="pt-2 border-t space-y-2" style={{ borderColor: 'var(--card-border)' }}>
-                <Button
-                  size="sm"
-                  className="w-full"
-                  isLoading={isSavingDraft}
-                  leftIcon={<Save size={13} />}
-                  onClick={() => void handleSaveDraft()}
+              {/* Grille principale : 1 col (< lg), 2 cols (lg), 3 cols (xl) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:h-[calc(100vh-250px)] xl:min-h-[580px]">
+                <div
+                  className={`${
+                    studioPane === 'sessions' ? 'block' : 'hidden'
+                  } xl:block lg:col-span-12 xl:col-span-3 xl:h-full`}
                 >
-                  {editingDraftId ? 'Mettre à jour le brouillon' : 'Sauvegarder en brouillon'}
-                </Button>
+                  {renderSessionsColumn()}
+                </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(
-                        `${editorDeliverable.title}\n\n${editorDeliverable.body}\n\n${editorDeliverable.cta || ''}\n${hashtagsText}`.trim(),
-                      );
-                      toast.success('Contenu copié.');
-                    }}
-                    className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer"
-                    style={{ borderColor: 'var(--card-border)' }}
-                  >
-                    <Copy size={11} />
-                    Copier
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleExport('md')}
-                    className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer"
-                    style={{ borderColor: 'var(--card-border)' }}
-                  >
-                    <Download size={11} />
-                    .md
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleExport('txt')}
-                    className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer"
-                    style={{ borderColor: 'var(--card-border)' }}
-                  >
-                    <Download size={11} />
-                    .txt
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleExport('json')}
-                    className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer"
-                    style={{ borderColor: 'var(--card-border)' }}
-                  >
-                    <Download size={11} />
-                    .json
-                  </button>
+                <div
+                  className={`${
+                    studioPane === 'chat' ? 'block' : 'hidden'
+                  } lg:block lg:col-span-7 xl:col-span-5 xl:h-full`}
+                >
+                  {renderChatColumn()}
+                </div>
+
+                <div
+                  className={`${
+                    studioPane === 'atelier' ? 'block' : 'hidden'
+                  } lg:block lg:col-span-5 xl:col-span-4 xl:h-full`}
+                >
+                  {renderAtelierColumn()}
                 </div>
               </div>
-            </aside>
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+
+          {activeTab === 'knowledge' && (
+            <KnowledgePanel documents={knowledgeDocs} onRefresh={loadGovernanceData} />
+          )}
+
+          {activeTab === 'features' && (
+            <FeatureRegistryPanel features={features} onRefresh={loadGovernanceData} />
+          )}
+
+          {activeTab === 'drafts' && (
+            <DraftsAndUsagePanel
+              drafts={drafts}
+              usage={usage}
+              onRefresh={loadGovernanceData}
+              onOpenInEditor={(deliverable, draftId) => {
+                setEditorDeliverable(deliverable);
+                setEditingDraftId(draftId);
+                setSourceMessageId(null);
+                setActiveTab('studio');
+                setStudioPane('atelier');
+              }}
+            />
+          )}
+        </>
+      )}
+
+      <ConfirmModal
+        isOpen={Boolean(sessionToDelete)}
+        onClose={() => setSessionToDelete(null)}
+        onConfirm={handleConfirmDeleteConversation}
+        title="Supprimer cette session éditoriale ?"
+        description={
+          sessionToDelete
+            ? `La conversation « ${sessionToDelete.title} » et ses messages associés seront supprimés.`
+            : ''
+        }
+        confirmText="Supprimer la session"
+        variant="danger"
+        isLoading={isDeletingSession}
+      />
+    </div>
     </AdminShell>
   );
 }

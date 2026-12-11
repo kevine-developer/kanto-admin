@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AdminShell } from '@/components/layout/AdminShell';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button, Modal, Pagination } from '@/components/ui';
 import { useToast } from '@/lib/hooks/useToast';
 import {
   partnersAdminService,
@@ -17,61 +19,146 @@ import {
   Building2,
   Users,
   RefreshCw,
-  Loader2,
   AlertTriangle,
+  Ban,
+  RotateCcw,
 } from 'lucide-react';
+
+const PAGE_LIMIT = 15;
+
+function getModerationBadge(status: EventModerationStatus) {
+  switch (status) {
+    case 'APPROVED':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+          <CheckCircle2 size={12} />
+          Approuvé & Publié
+        </span>
+      );
+    case 'PENDING_REVIEW':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+          <Clock size={12} />
+          À examiner
+        </span>
+      );
+    case 'REJECTED':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-700 dark:text-red-400 border border-red-500/20">
+          <XCircle size={12} />
+          Rejeté
+        </span>
+      );
+    case 'SUSPENDED':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
+          <AlertTriangle size={12} />
+          Suspendu
+        </span>
+      );
+    case 'DRAFT':
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--input-bg)] text-[var(--text-muted)] border border-[var(--card-border)]">
+          Brouillon
+        </span>
+      );
+  }
+}
 
 export default function PartnerEventsAdminPage() {
   const { toast } = useToast();
+  const toastRef = useRef(toast);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
 
   const [events, setEvents] = useState<PartnerEventItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Filtres
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [moderationFilter, setModerationFilter] = useState<string>('PENDING_REVIEW');
 
-  // Modal modération
   const [selectedEvent, setSelectedEvent] = useState<PartnerEventItem | null>(null);
   const [decision, setDecision] = useState<EventModerationStatus | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (search === debouncedSearch) return;
+    const timer = setTimeout(() => {
+      setPage(1);
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, debouncedSearch]);
+
   const fetchEvents = useCallback(async () => {
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       const res = await partnersAdminService.getPartnerEvents({
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         moderationStatus:
           moderationFilter !== 'ALL'
             ? (moderationFilter as EventModerationStatus)
             : undefined,
         page,
-        limit: 15,
+        limit: PAGE_LIMIT,
       });
       setEvents(res.items || []);
       setTotal(res.pagination?.total || 0);
       setTotalPages(res.pagination?.totalPages || 1);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Impossible de récupérer les événements partenaires.';
-      toast.error(msg);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de récupérer les événements partenaires.';
+      setErrorMessage(msg);
+      toastRef.current.error(msg);
     } finally {
       setIsLoading(false);
     }
-  }, [search, moderationFilter, page, toast]);
+  }, [debouncedSearch, moderationFilter, page]);
 
   useEffect(() => {
-    fetchEvents();
+    void fetchEvents();
   }, [fetchEvents]);
+
+  const hasActiveFilters = Boolean(
+    search.trim() || moderationFilter !== 'PENDING_REVIEW',
+  );
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setDebouncedSearch('');
+    setModerationFilter('ALL');
+    setPage(1);
+  };
+
+  const openDecisionModal = (
+    event: PartnerEventItem,
+    nextDecision: EventModerationStatus,
+  ) => {
+    setSelectedEvent(event);
+    setDecision(nextDecision);
+    setRejectionReason(event.moderationRejectionReason || '');
+  };
 
   const handleReview = async () => {
     if (!selectedEvent || !decision) return;
 
-    if (decision === 'REJECTED' && !rejectionReason.trim()) {
-      toast.warning('Veuillez saisir un motif explicatif pour le refus de l’événement.');
+    if (
+      (decision === 'REJECTED' || decision === 'SUSPENDED') &&
+      !rejectionReason.trim()
+    ) {
+      toastRef.current.warning(
+        'Veuillez saisir un motif explicatif pour informer l’organisateur.',
+      );
       return;
     }
 
@@ -82,297 +169,342 @@ export default function PartnerEventsAdminPage() {
         rejectionReason: rejectionReason.trim() || undefined,
       });
 
-      toast.success(`L'événement « ${selectedEvent.titleFr} » est maintenant : ${decision}`);
+      toastRef.current.success(
+        `L’événement « ${selectedEvent.titleFr} » est maintenant : ${
+          decision === 'APPROVED'
+            ? 'Approuvé'
+            : decision === 'SUSPENDED'
+            ? 'Suspendu'
+            : 'Refusé'
+        }.`,
+      );
 
       setSelectedEvent(null);
       setDecision(null);
       setRejectionReason('');
-      fetchEvents();
+      await fetchEvents();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Une erreur est survenue.';
-      toast.error(msg);
+      toastRef.current.error(
+        err instanceof Error ? err.message : 'Une erreur est survenue.',
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const getModerationBadge = (status: EventModerationStatus) => {
-    switch (status) {
-      case 'APPROVED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Approuvé & Publié
-          </span>
-        );
-      case 'PENDING_REVIEW':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-            <Clock className="w-3.5 h-3.5" /> À examiner
-          </span>
-        );
-      case 'REJECTED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30">
-            <XCircle className="w-3.5 h-3.5" /> Rejeté
-          </span>
-        );
-      case 'SUSPENDED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-            <AlertTriangle className="w-3.5 h-3.5" /> Suspendu
-          </span>
-        );
-      case 'DRAFT':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-zinc-700/40 text-zinc-400 border border-zinc-700">
-            Brouillon
-          </span>
-        );
-    }
-  };
-
   return (
     <AdminShell>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-zinc-100">Modération des Événements Partenaires</h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Examinez et validez les événements culturels soumis par les tiers avant leur parution dans l&apos;application Kanto MG.
-          </p>
-        </div>
-        {/* Barre de recherche et filtres */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-zinc-900/60 border border-zinc-800 p-4 rounded-xl">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+      <div className="space-y-5 pb-8">
+        <PageHeader
+          title="Modération des Événements Partenaires"
+          description="Examinez et validez les événements culturels soumis par les tiers avant leur parution dans l’application."
+          badge={
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium border border-[var(--card-border)] bg-[var(--card)] text-[var(--text-muted)] tabular-nums">
+              {total} {total > 1 ? 'événements' : 'événement'}
+            </span>
+          }
+          actions={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void fetchEvents()}
+              disabled={isLoading}
+              leftIcon={<RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />}
+            >
+              Actualiser
+            </Button>
+          }
+        />
+
+        {/* Barre de filtres */}
+        <div className="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="relative flex-1 sm:max-w-md">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] pointer-events-none"
+            />
             <input
               type="text"
               placeholder="Rechercher par titre, organisateur ou slug..."
+              aria-label="Rechercher un événement partenaire"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-zinc-800/80 border border-zinc-700/60 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] placeholder-[var(--text-subtle)] outline-none focus:border-[var(--accent)]"
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
             <select
               value={moderationFilter}
-              onChange={(e) => setModerationFilter(e.target.value)}
-              className="px-3 py-2 bg-zinc-800/80 border border-zinc-700/60 rounded-lg text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+              onChange={(e) => {
+                setModerationFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filtrer par statut de modération"
+              className="px-3 py-1.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] outline-none focus:border-[var(--accent)] cursor-pointer"
             >
-              <option value="ALL">Tous les statuts de modération</option>
+              <option value="ALL">Tous les statuts</option>
               <option value="PENDING_REVIEW">En attente de revue (Prioritaire)</option>
               <option value="APPROVED">Approuvés (En ligne)</option>
               <option value="REJECTED">Rejetés</option>
               <option value="SUSPENDED">Suspendus</option>
             </select>
 
-            <button
-              onClick={fetchEvents}
-              disabled={isLoading}
-              className="flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-medium rounded-lg border border-zinc-700 transition"
-            >
-              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-              Actualiser
-            </button>
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                leftIcon={<RotateCcw size={13} />}
+              >
+                Tout voir
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* Liste des événements */}
-        <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl overflow-hidden shadow-sm">
-          {isLoading ? (
-            <div className="py-20 flex flex-col items-center justify-center text-zinc-400 gap-3">
-              <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-              <p className="text-sm">Chargement des événements partenaires...</p>
+        {/* Liste */}
+        {isLoading ? (
+          <div className="p-12 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center space-y-2">
+            <RefreshCw size={22} className="mx-auto animate-spin text-[var(--accent)]" />
+            <p className="text-xs text-[var(--text-muted)]">
+              Chargement des événements partenaires...
+            </p>
+          </div>
+        ) : errorMessage ? (
+          <div className="p-8 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center space-y-3">
+            <AlertTriangle size={28} className="mx-auto text-red-500" />
+            <div>
+              <p className="text-sm font-semibold text-[var(--foreground)]">
+                Impossible de charger les événements partenaires
+              </p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">{errorMessage}</p>
             </div>
-          ) : events.length === 0 ? (
-            <div className="py-16 flex flex-col items-center justify-center text-zinc-500 gap-2">
-              <Calendar className="w-10 h-10 text-zinc-600 stroke-1" />
-              <p className="text-base font-medium text-zinc-300">Aucun événement à modérer</p>
-              <p className="text-sm">Tous les événements partenaires ont été examinés.</p>
+            <Button variant="outline" size="sm" onClick={() => void fetchEvents()}>
+              Réessayer
+            </Button>
+          </div>
+        ) : events.length === 0 ? (
+          <div className="p-12 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-center space-y-3">
+            <Calendar size={28} className="mx-auto text-[var(--text-subtle)]" />
+            <div>
+              <p className="text-sm font-semibold text-[var(--foreground)]">
+                Aucun événement à modérer
+              </p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                Aucun événement ne correspond aux critères actuels.
+              </p>
             </div>
-          ) : (
-            <div className="divide-y divide-zinc-800/60">
+            {moderationFilter !== 'ALL' && (
+              <Button variant="outline" size="sm" onClick={handleResetFilters}>
+                Afficher tous les statuts
+              </Button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] divide-y divide-[var(--card-border)]">
               {events.map((event) => (
                 <div
                   key={event.id}
-                  className="p-5 hover:bg-zinc-800/25 transition flex flex-col md:flex-row md:items-center justify-between gap-5"
+                  className="p-4 sm:p-5 hover:bg-[var(--card-hover)] transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                 >
-                  <div className="flex items-start gap-4">
-                    <div className="w-14 h-14 rounded-xl bg-zinc-800 border border-zinc-700/80 overflow-hidden shrink-0 flex items-center justify-center text-zinc-500">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl border border-[var(--card-border)] bg-[var(--input-bg)] overflow-hidden shrink-0 flex items-center justify-center text-[var(--text-subtle)]">
                       {event.imageUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
+                        // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={event.imageUrl}
                           alt={event.titleFr}
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <Calendar className="w-6 h-6 text-zinc-500" />
+                        <Calendar size={20} />
                       )}
                     </div>
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <h4 className="font-bold text-zinc-100 text-base">{event.titleFr}</h4>
+
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <h3 className="font-semibold text-[var(--foreground)] text-sm sm:text-base">
+                          {event.titleFr}
+                        </h3>
                         {getModerationBadge(event.moderationStatus)}
                       </div>
-                      <p className="text-xs text-emerald-400/90 font-medium">
-                        🇲🇬 {event.titleMg}
-                      </p>
-                      <div className="flex items-center gap-4 text-xs text-zinc-400 pt-1 flex-wrap">
-                        <span className="flex items-center gap-1">
-                          <Building2 className="w-3.5 h-3.5 text-zinc-500" />
-                          <strong className="text-zinc-200">
+
+                      {event.titleMg && (
+                        <div className="flex items-center gap-1.5 text-xs text-[var(--accent-text)] font-medium">
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono border border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--text-subtle)]">
+                            MG
+                          </span>
+                          <span>{event.titleMg}</span>
+                        </div>
+                      )}
+
+                      {event.descriptionFr && (
+                        <p className="text-xs text-[var(--text-muted)] line-clamp-2 max-w-2xl">
+                          {event.descriptionFr}
+                        </p>
+                      )}
+
+                      {event.moderationRejectionReason && (
+                        <p className="text-xs text-rose-600 dark:text-rose-400">
+                          Motif précédent : {event.moderationRejectionReason}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)] pt-0.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1">
+                          <Building2 size={13} className="text-[var(--text-subtle)]" />
+                          <strong className="text-[var(--foreground)]">
                             {event.partner?.name || 'Partenaire inconnu'}
                           </strong>
                         </span>
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-zinc-500" />
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Clock size={13} className="text-[var(--text-subtle)]" />
                           Du {new Date(event.startDate).toLocaleDateString('fr-FR')} au{' '}
                           {new Date(event.endDate).toLocaleDateString('fr-FR')}
                         </span>
-                        <span className="flex items-center gap-1">
-                          <Users className="w-3.5 h-3.5 text-zinc-500" />
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Users size={13} className="text-[var(--text-subtle)]" />
                           {event.currentParticipantsCount} /{' '}
-                          {event.maxParticipants ? `${event.maxParticipants} max` : 'Illimité'}
+                          {event.maxParticipants
+                            ? `${event.maxParticipants} max`
+                            : 'Illimité'}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 self-end md:self-center shrink-0">
-                    <button
-                      onClick={() => {
-                        setSelectedEvent(event);
-                        setDecision('APPROVED');
-                      }}
-                      className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-semibold rounded-lg border border-emerald-500/30 transition flex items-center gap-1.5"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      Approuver
-                    </button>
-                    <button
-                      onClick={() => {
-                        setSelectedEvent(event);
-                        setDecision('REJECTED');
-                      }}
-                      className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-300 text-xs font-semibold rounded-lg border border-red-500/30 transition flex items-center gap-1.5"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      Refuser
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2 self-end lg:self-center shrink-0">
+                    {event.moderationStatus !== 'APPROVED' && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => openDecisionModal(event, 'APPROVED')}
+                        leftIcon={<CheckCircle2 size={13} />}
+                      >
+                        Approuver
+                      </Button>
+                    )}
+
+                    {event.moderationStatus === 'APPROVED' && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openDecisionModal(event, 'SUSPENDED')}
+                        leftIcon={<Ban size={13} />}
+                      >
+                        Suspendre
+                      </Button>
+                    )}
+
+                    {event.moderationStatus !== 'REJECTED' && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => openDecisionModal(event, 'REJECTED')}
+                        leftIcon={<XCircle size={13} />}
+                      >
+                        Refuser
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
-          )}
 
-          {/* Pagination */}
-          {!isLoading && totalPages > 1 && (
-            <div className="flex items-center justify-between px-5 py-3 border-t border-zinc-800 bg-zinc-900/40 text-xs text-zinc-400">
-              <div>
-                Total : <span className="text-zinc-200 font-semibold">{total}</span> événements
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 rounded border border-zinc-700 transition"
-                >
-                  Précédent
-                </button>
-                <span>
-                  Page {page} sur {totalPages}
-                </span>
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 rounded border border-zinc-700 transition"
-                >
-                  Suivant
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Modal Décision */}
-        {selectedEvent && decision && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
-              <div>
-                <h3 className="text-lg font-bold text-zinc-100 flex items-center gap-2">
-                  {decision === 'APPROVED' ? (
-                    <>
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                      Approuver la parution de l’événement
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="w-5 h-5 text-red-400" />
-                      Refuser l’événement
-                    </>
-                  )}
-                </h3>
-                <p className="text-sm text-zinc-300 mt-1 font-medium">{selectedEvent.titleFr}</p>
-                <p className="text-xs text-zinc-500">
-                  Organisateur : {selectedEvent.partner?.name}
-                </p>
-              </div>
-
-              {decision === 'APPROVED' && (
-                <p className="text-sm text-zinc-300 leading-relaxed bg-emerald-950/20 border border-emerald-900/30 p-3.5 rounded-xl">
-                  En approuvant cet événement, il sera immédiatement visible sur l’application mobile
-                  Kanto MG (Catalogue officiel et suggestions culturelles). Les utilisateurs pourront
-                  s’y inscrire.
-                </p>
-              )}
-
-              {decision === 'REJECTED' && (
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">
-                    Motif du refus (obligatoire)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={rejectionReason}
-                    onChange={(e) => setRejectionReason(e.target.value)}
-                    placeholder="Ex: Titre ou contenu non conforme à la charte culturelle Kanto MG..."
-                    className="w-full p-3 bg-zinc-800/80 border border-zinc-700 rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500/50"
-                  />
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => {
-                    setSelectedEvent(null);
-                    setDecision(null);
-                    setRejectionReason('');
-                  }}
-                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-medium rounded-lg border border-zinc-700 transition"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleReview}
-                  className={`px-4 py-2 text-sm font-semibold rounded-lg transition flex items-center gap-2 ${
-                    decision === 'APPROVED'
-                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30'
-                      : 'bg-red-600 hover:bg-red-500 text-white'
-                  }`}
-                >
-                  {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {decision === 'APPROVED' ? 'Confirmer la publication' : 'Confirmer le refus'}
-                </button>
-              </div>
-            </div>
-          </div>
+            <Pagination
+              currentPage={page}
+              totalPages={totalPages}
+              totalCount={total}
+              pageSize={PAGE_LIMIT}
+              onPageChange={setPage}
+              isLoading={isLoading}
+              itemLabel="événements"
+            />
+          </>
         )}
       </div>
+
+      {/* Modale de décision */}
+      <Modal
+        isOpen={Boolean(selectedEvent && decision)}
+        onClose={() => {
+          if (!isSubmitting) {
+            setSelectedEvent(null);
+            setDecision(null);
+            setRejectionReason('');
+          }
+        }}
+        title={
+          decision === 'APPROVED'
+            ? 'Approuver la parution de l’événement'
+            : decision === 'SUSPENDED'
+            ? 'Suspendre l’événement'
+            : 'Refuser l’événement'
+        }
+        subtitle={
+          selectedEvent
+            ? `${selectedEvent.titleFr} — ${selectedEvent.partner?.name || 'Partenaire'}`
+            : undefined
+        }
+        maxWidth="lg"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSubmitting}
+              onClick={() => {
+                setSelectedEvent(null);
+                setDecision(null);
+                setRejectionReason('');
+              }}
+            >
+              Annuler
+            </Button>
+            <Button
+              variant={decision === 'APPROVED' ? 'primary' : 'danger'}
+              size="sm"
+              isLoading={isSubmitting}
+              onClick={() => void handleReview()}
+            >
+              {decision === 'APPROVED'
+                ? 'Confirmer la publication'
+                : decision === 'SUSPENDED'
+                ? 'Confirmer la suspension'
+                : 'Confirmer le refus'}
+            </Button>
+          </div>
+        }
+      >
+        {decision === 'APPROVED' ? (
+          <p className="text-xs leading-relaxed p-3.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">
+            En approuvant cet événement, il deviendra visible dans l’application Kanto MG
+            (Catalogue officiel et suggestions culturelles) et les membres pourront s’y
+            inscrire.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            <label
+              htmlFor="event-moderation-reason"
+              className="block text-xs font-medium text-[var(--text-muted)]"
+            >
+              {decision === 'SUSPENDED'
+                ? 'Motif de la suspension (obligatoire) *'
+                : 'Motif du refus (obligatoire) *'}
+            </label>
+            <textarea
+              id="event-moderation-reason"
+              rows={3}
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              placeholder="Ex. Titre, date ou contenu non conforme à la charte culturelle Kanto MG..."
+              className="w-full p-2.5 text-xs rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] placeholder-[var(--text-subtle)] outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+        )}
+      </Modal>
     </AdminShell>
   );
 }

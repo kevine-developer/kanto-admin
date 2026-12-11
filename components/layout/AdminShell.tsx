@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useSession, getSession } from '@/lib/auth-client';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
-import { Loader2, ShieldAlert } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 interface AuthUser {
   id?: string;
@@ -83,16 +83,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     return (
       <div
         className="h-screen w-screen flex flex-col items-center justify-center gap-3"
-        style={{ background: 'var(--sidebar-bg)' }}
+        style={{ background: 'var(--background)', color: 'var(--foreground)' }}
       >
-        <div
-          className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg font-heritage"
-          style={{ background: 'var(--sidebar-accent)', color: '#080B0F' }}
-        >
-          K
+        <div className="text-sm font-bold tracking-tight">
+          kanto<span style={{ color: 'var(--accent)' }}>.mg</span>
         </div>
-        <Loader2 size={18} className="animate-spin" style={{ color: 'var(--sidebar-accent)' }} />
-        <div className="text-xs font-medium font-mono" style={{ color: 'var(--sidebar-muted)' }}>
+        <Loader2 size={18} className="animate-spin" style={{ color: 'var(--accent)' }} />
+        <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
           Ouverture du Conservatoire...
         </div>
       </div>
@@ -105,29 +102,19 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         className="h-screen w-screen flex flex-col items-center justify-center p-6 text-center gap-4"
         style={{ background: 'var(--background)', color: 'var(--foreground)' }}
       >
-        <div
-          className="w-14 h-14 rounded-2xl flex items-center justify-center"
-          style={{
-            background: 'rgba(239,68,68,0.08)',
-            border: '1px solid rgba(239,68,68,0.2)',
-            color: '#ef4444',
-          }}
-        >
-          <ShieldAlert size={26} />
-        </div>
-        <div>
-          <div className="text-base font-bold" style={{ color: '#ef4444' }}>
+        <div className="space-y-1.5 max-w-xs">
+          <div className="text-base font-semibold" style={{ color: 'var(--foreground)' }}>
             Accès Refusé
           </div>
-          <p className="text-xs mt-1 max-w-xs" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
             Vous devez posséder les privilèges <strong>ADMIN</strong> pour accéder au Conservatoire
             Kanto.
           </p>
         </div>
         <button
           onClick={() => router.replace('/login')}
-          className="px-5 py-2 text-xs font-semibold rounded-xl text-white transition-opacity hover:opacity-90 cursor-pointer"
-          style={{ background: 'var(--accent)' }}
+          className="px-5 py-2 text-xs font-semibold rounded-lg text-[#FAF9F6] transition-opacity hover:opacity-90 cursor-pointer"
+          style={{ background: '#4A6741' }}
         >
           Se connecter
         </button>
@@ -143,7 +130,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-y-auto page-animate w-full">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 overflow-y-auto page-animate w-full">
           {children}
         </main>
       </div>

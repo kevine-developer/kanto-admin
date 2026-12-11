@@ -1,3 +1,9 @@
+export interface NotificationRecipientSummary {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+}
+
 export interface NotificationItem {
   id: string;
   titleMg: string;
@@ -11,9 +17,25 @@ export interface NotificationItem {
   iconColor?: string | null;
   targetRoute?: string | null;
   isBroadcast: boolean;
+  userId?: string | null;
+  user?: NotificationRecipientSummary | null;
   isRead: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface InternalNotificationLogsResponse {
+  data: NotificationItem[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+  summary: {
+    totalInternal: number;
+    totalUnreadInternal: number;
+  };
 }
 
 export type UserRole = 'ADMIN' | 'MODERATOR' | 'CONTRIBUTOR' | 'USER';
