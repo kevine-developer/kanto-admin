@@ -1,5 +1,21 @@
 export type ContentStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
+export interface HistoryTimelineConfig {
+  presidentsStepYears: number;
+  banknotesStepYears: number;
+  datesStepYears: number;
+  emblemsStepYears: number;
+}
+
+export interface HistoryItemChronology {
+  periodBucketIds?: string[];
+  emissionYear?: number | null;
+  circulationPeriod?: string;
+  durationFr?: string;
+  isMultiPeriod?: boolean;
+  isDateUnknown?: boolean;
+}
+
 export interface CivicLessonItem {
   id: string;
   category: string[];
@@ -34,6 +50,7 @@ export interface PresidentItem {
   status: ContentStatus;
   createdAt: string;
   updatedAt: string;
+  chronology?: HistoryItemChronology;
 }
 
 export interface BanknoteItem {
@@ -62,6 +79,7 @@ export interface BanknoteItem {
   status: ContentStatus;
   createdAt: string;
   updatedAt: string;
+  chronology?: HistoryItemChronology;
 }
 
 export interface ProvinceSymbol {
@@ -90,6 +108,7 @@ export interface ProvinceBlasonItem {
   status: ContentStatus;
   createdAt: string;
   updatedAt: string;
+  chronology?: HistoryItemChronology;
 }
 
 export interface NatureEmblemItem {
@@ -112,6 +131,7 @@ export interface NatureEmblemItem {
   status: ContentStatus;
   createdAt: string;
   updatedAt: string;
+  chronology?: HistoryItemChronology;
 }
 
 export interface HistoryDateItem {
@@ -131,6 +151,7 @@ export interface HistoryDateItem {
   status: ContentStatus;
   createdAt: string;
   updatedAt: string;
+  chronology?: HistoryItemChronology;
 }
 
 export interface NationalEmblemItem {
@@ -146,6 +167,7 @@ export interface NationalEmblemItem {
   status: ContentStatus;
   createdAt: string;
   updatedAt: string;
+  chronology?: HistoryItemChronology;
 }
 
 export type HistoryItem =

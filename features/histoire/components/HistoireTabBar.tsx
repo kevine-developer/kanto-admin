@@ -22,7 +22,7 @@ const TABS: Array<{
   key: TabKey;
   label: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
-  dataKey: keyof HistoireAllData;
+  dataKey: Exclude<keyof HistoireAllData, 'timelineConfig'>;
 }> = [
   { key: 'presidents', label: 'Présidents', icon: Crown, dataKey: 'presidents' },
   { key: 'emblems', label: 'Emblèmes & Sceaux', icon: Shield, dataKey: 'nationalEmblems' },

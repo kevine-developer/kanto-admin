@@ -2,7 +2,7 @@
 
 import { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Plus, RotateCcw, Landmark } from 'lucide-react';
+import { Plus, RotateCcw, Landmark, SlidersHorizontal } from 'lucide-react';
 import { AdminShell } from '@/components/layout/AdminShell';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadingState, ConfirmModal } from '@/components/ui';
@@ -29,6 +29,7 @@ import {
   NatureEmblemCardList,
   HistoryDateCardList,
   CivicLessonCardList,
+  TimelineConfigModal,
 } from '@/features/histoire';
 
 function getAddButtonLabel(tab: TabKey): string {
@@ -61,6 +62,7 @@ function HistoireAdminContent() {
 
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [isSeeding, setIsSeeding] = useState(false);
+  const [isTimelineConfigOpen, setIsTimelineConfigOpen] = useState(false);
 
   // Synchronisation de l'onglet actif avec l'URL
   const handleTabChange = (tab: TabKey) => {
@@ -77,8 +79,22 @@ function HistoireAdminContent() {
     setSearchQuery,
     banknoteSeriesFilter,
     setBanknoteSeriesFilter,
+    periodFilter,
+    setPeriodFilter,
+    availablePeriods,
     filtered,
   } = useHistoireFilters({ data, activeTab });
+
+  const activePeriodStepYears =
+    activeTab === 'presidents'
+      ? data.timelineConfig.presidentsStepYears
+      : activeTab === 'banknotes'
+        ? data.timelineConfig.banknotesStepYears
+        : activeTab === 'dates'
+          ? data.timelineConfig.datesStepYears
+          : activeTab === 'emblems'
+            ? data.timelineConfig.emblemsStepYears
+            : undefined;
 
   // État de la modale CRUD
   const modal = useHistoireModal(activeTab);
@@ -135,6 +151,24 @@ function HistoireAdminContent() {
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <button
+                onClick={() => setIsTimelineConfigOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-xs font-semibold text-[var(--foreground)] transition cursor-pointer shadow-xs"
+                title="Configurer le pas des frises chronologiques (20 ans par défaut)"
+              >
+                <SlidersHorizontal size={13} />
+                <span>
+                  {data.timelineConfig.presidentsStepYears ===
+                    data.timelineConfig.banknotesStepYears &&
+                  data.timelineConfig.banknotesStepYears ===
+                    data.timelineConfig.datesStepYears &&
+                  data.timelineConfig.datesStepYears ===
+                    data.timelineConfig.emblemsStepYears
+                    ? `Frises (${data.timelineConfig.presidentsStepYears} ans)`
+                    : `Frises (${data.timelineConfig.presidentsStepYears}/${data.timelineConfig.banknotesStepYears} ans)`}
+                </span>
+              </button>
+
+              <button
                 onClick={() => handleSyncDefaults(false)}
                 disabled={isSeeding || isLoading}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--card-hover)] text-xs font-semibold text-[var(--foreground)] transition cursor-pointer shadow-xs disabled:opacity-50"
@@ -170,6 +204,10 @@ function HistoireAdminContent() {
           banknoteSeriesFilter={banknoteSeriesFilter}
           onBanknoteSeriesChange={setBanknoteSeriesFilter}
           totalBanknotes={data.banknotes.length}
+          periodFilter={periodFilter}
+          onPeriodFilterChange={setPeriodFilter}
+          availablePeriods={availablePeriods}
+          periodStepYears={activePeriodStepYears}
         />
 
         {/* Contenu principal selon l'onglet actif */}
@@ -278,6 +316,14 @@ function HistoireAdminContent() {
             applyColorPreset={modal.applyColorPreset}
           />
         )}
+
+        {/* Modale de gestion des frises chronologiques (pas 10/20 ans) */}
+        <TimelineConfigModal
+          isOpen={isTimelineConfigOpen}
+          onClose={() => setIsTimelineConfigOpen(false)}
+          config={data.timelineConfig}
+          onSaved={loadAll}
+        />
 
         {/* Modale de confirmation de suppression */}
         <ConfirmModal

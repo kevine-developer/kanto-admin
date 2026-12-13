@@ -11,19 +11,26 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { useToast } from '@/lib/hooks/useToast';
 import { systemService } from '@/services/system.service';
-import type { NotificationItem } from '@/types';
+import type {
+  NotificationCatalogItem,
+  NotificationCatalogResponse,
+  NotificationItem,
+  NotificationTriggerType,
+} from '@/types';
 
 export const DEFAULT_PLAYSTORE_URL =
   'https://play.google.com/store/apps/details?id=com.devengalere.kantomg';
 
-type NotificationsTab = 'manual' | 'internal';
+type NotificationsTab = 'manual' | 'catalog' | 'internal';
 
 const CATEGORIES = [
   { id: 'culture', label: 'Culture & Angano', shortLabel: 'Culture', color: '#C0392B' },
   { id: 'game', label: 'Jeux & Défis', shortLabel: 'Jeux', color: '#C58B38' },
-  { id: 'civic', label: 'Civique & Fady', shortLabel: 'Civique', color: '#4A6741' },
+  { id: 'duel', label: 'Duels JvJ', shortLabel: 'Duel', color: '#E05615' },
+  { id: 'civic', label: 'Patrimoine & Histoire', shortLabel: 'Patrimoine', color: '#4A6741' },
   { id: 'community', label: 'Communauté', shortLabel: 'Communauté', color: '#2E6B8A' },
-  { id: 'system', label: 'Système & Mise à jour', shortLabel: 'Système', color: '#4A6741' },
+  { id: 'reward', label: 'Niveaux & Récompenses', shortLabel: 'Récompense', color: '#C58B38' },
+  { id: 'system', label: 'Système & VIP', shortLabel: 'Système', color: '#4A6741' },
 ] as const;
 
 const CATEGORY_FILTER_OPTIONS = [
@@ -31,12 +38,27 @@ const CATEGORY_FILTER_OPTIONS = [
   ...CATEGORIES.map((c) => ({ label: c.label, value: c.id })),
 ];
 
+const TRIGGER_LABELS: Record<NotificationTriggerType, string> = {
+  EVENT: 'Événement',
+  CRON: 'Planifié (Cron)',
+  SMART_LOCAL: 'Rappel mobile',
+};
+
 const PRESET_ROUTES = [
   { label: 'Aucun lien (Informatif)', value: '' },
   { label: 'Google Play Store (Mise à jour)', value: DEFAULT_PLAYSTORE_URL },
-  { label: 'Tous les items (Proverbes/Contes)', value: '/categoriesAllScreen/listItemAll' },
-  { label: 'Section Jeux (Lalao)', value: '/jeux' },
-  { label: 'Institutions civiques', value: '/civiqueList/institutionListScreen' },
+  { label: 'Accueil Kanto MG', value: '/(tabs)/(home)' },
+  { label: 'Contes & Angano', value: '/(screens)/categoriesAllScreen/conteListScreen' },
+  { label: 'Tous les proverbes & dictons', value: '/(screens)/categoriesAllScreen/listItemAll' },
+  { label: 'Apprendre & Révisions SRS', value: '/(screens)/apprendre/reviews' },
+  { label: 'Musée des billets malgaches', value: '/(screens)/civiqueList/billetsScreen' },
+  { label: 'Présidents de Madagascar', value: '/(screens)/civiqueList/presidentsScreen' },
+  { label: 'Grandes dates historiques', value: '/(screens)/civiqueList/datesScreen' },
+  { label: 'Dictionnaire Raki-teny', value: '/(screens)/rakiTenyScreen' },
+  { label: 'Vintana & Découverte', value: '/(tabs)/explore' },
+  { label: 'Événements culturels', value: '/(screens)/events' },
+  { label: 'Défis quotidiens', value: '/(screens)/challenges' },
+  { label: 'Section Jeux (Quiz)', value: '/(screens)/gamesAllScreen/quizGame' },
 ];
 
 interface CulturalPreset {
@@ -57,12 +79,12 @@ const CULTURAL_PRESETS: CulturalPreset[] = [
     id: 'playstore_update',
     name: 'Mise à jour Play Store',
     category: 'system',
-    titleMg: 'Fanavaozana Kanto vaovao azo alaina !',
-    titleFr: 'Nouvelle mise à jour Kanto disponible !',
+    titleMg: 'Fanavaozana Kanto vaovao azo alaina',
+    titleFr: 'Nouvelle mise à jour Kanto disponible',
     messageMg:
-      "Misy fanatsarana sy endri-javatra vaovao azo alaina ao amin'ny Google Play Store. Havaozy izao ny fampiharana Kanto !",
+      "Misy fanatsarana sy endri-javatra vaovao azo alaina ao amin'ny Google Play Store. Havaozy izao ny fampiharana Kanto.",
     messageFr:
-      'Une nouvelle version de Kanto est disponible sur le Google Play Store avec des améliorations et correctifs. Mettez à jour dès maintenant !',
+      'Une nouvelle version de Kanto est disponible sur le Google Play Store avec des améliorations et correctifs.',
     badgeText: 'Mise à jour',
     badgeType: 'update',
     targetRoute: DEFAULT_PLAYSTORE_URL,
@@ -72,56 +94,70 @@ const CULTURAL_PRESETS: CulturalPreset[] = [
     name: 'Ohabolana anio',
     category: 'culture',
     titleMg: 'Ohabolana anio',
-    titleFr: 'Proverbe du jour',
+    titleFr: 'Proverbe malgache du jour',
     messageMg:
       "Ny hevitra no mahery fa tsy ny sandry. Diniho ny hevitra lalina fonosin'ity ohabolana ity.",
     messageFr:
       'La réflexion surpasse la force brute. Découvrez le sens profond de ce proverbe ancestral.',
     badgeText: 'Ohabolana',
     badgeType: 'new',
-    targetRoute: '/categoriesAllScreen/listItemAll',
+    targetRoute: '/(screens)/categoriesAllScreen/listItemAll',
   },
   {
     id: 'angano',
     name: 'Angano vaovao',
     category: 'culture',
     titleMg: 'Angano vaovao azon-tsary sy feo',
-    titleFr: 'Nouveau conte audio immersif',
+    titleFr: 'Nouveau conte traditionnel disponible',
     messageMg:
-      "Misy angano vaovao miandry anao ao amin'ny Kanto. Mihainoa ny tantaran'i Trimobe sy Iketaka.",
+      "Misy angano vaovao miandry anao ao amin'ny Kanto. Henoy sy vakio am-pilaminana izany.",
     messageFr:
-      'Une nouvelle histoire traditionnelle vous attend. Écoutez le récit immersif de Trimobe et Iketaka.',
+      'Un nouveau récit traditionnel malgache vient enrichir la collection Angano.',
     badgeText: 'Angano',
     badgeType: 'new',
-    targetRoute: '/categoriesAllScreen/listItemAll',
+    targetRoute: '/(screens)/categoriesAllScreen/conteListScreen',
   },
   {
-    id: 'kabary',
-    name: 'Kabary nentin-drazana',
-    category: 'culture',
-    titleMg: 'Kabary : Haipirenena sy haisoratra',
-    titleFr: "Kabary : L'art oratoire traditionnel",
+    id: 'patrimoine_billets',
+    name: 'Musée & Histoire',
+    category: 'civic',
+    titleMg: 'Tantaran’ny vola taratasy sy ny Firenena',
+    titleFr: 'Musée des billets et grandes dates',
     messageMg:
-      'Ireo fomba fiteny am-panajana sy fandraisam-pitenenana nentim-paharazana nozaraina anio.',
+      "Tsidiho ny tsipika ara-potoana vaovao momba ny vola taratasy sy ny tantaran'i Madagasikara.",
     messageFr:
-      "Explorez les subtilités de l'éloquence malgache et les formules cérémonielles d'antan.",
-    badgeText: 'Kabary',
+      'Parcourez la frise chronologique du Musée des billets et des grandes dates de Madagascar.',
+    badgeText: 'Tantara',
+    badgeType: 'civic',
+    targetRoute: '/(screens)/civiqueList/billetsScreen',
+  },
+  {
+    id: 'apprendre_srs',
+    name: 'Cours & Révisions',
+    category: 'culture',
+    titleMg: 'Fianarana teny malagasy ao amin’ny Kanto',
+    titleFr: 'Votre parcours Apprendre vous attend',
+    messageMg:
+      "Tohizo ny lesona ary hamafiso ireo teny nianaranao tamin'ny famerenana fohy anio.",
+    messageFr:
+      'Poursuivez vos leçons et consolidez vos notions grâce à une courte séance de révision.',
+    badgeText: 'Fianarana',
     badgeType: 'info',
-    targetRoute: '/categoriesAllScreen/listItemAll',
+    targetRoute: '/(screens)/apprendre/reviews',
   },
   {
     id: 'fanamby',
-    name: 'Fanamby lalao',
+    name: 'Défi culturel',
     category: 'game',
-    titleMg: 'Fanamby lalao vaovao anio !',
-    titleFr: 'Défi jeux du jour disponible !',
+    titleMg: 'Fanamby lalao vaovao anio',
+    titleFr: 'Défi culturel du jour disponible',
     messageMg:
-      "Andramo ny fahalalanao momba ny tantaran'i Madagasikara ary mitadiava isa ambony indrindra !",
+      "Andramo ny fahalalanao momba ny tantaran'i Madagasikara amin'ny fanamby anio.",
     messageFr:
-      "Testez vos connaissances sur l'histoire de Madagascar et relevez le défi du jour !",
+      "Testez vos connaissances sur l'histoire et la culture de Madagascar dès maintenant.",
     badgeText: 'Fanamby',
     badgeType: 'streak',
-    targetRoute: '/jeux',
+    targetRoute: '/(screens)/challenges',
   },
 ];
 
@@ -181,6 +217,35 @@ export default function NotificationsManagementPage() {
   const [logsMeta, setLogsMeta] = useState({ total: 0, page: 1, limit: 20, totalPages: 1 });
   const [logsSummary, setLogsSummary] = useState({ totalInternal: 0, totalUnreadInternal: 0 });
   const [selectedLogDetail, setSelectedLogDetail] = useState<NotificationItem | null>(null);
+
+  // Catalogue & règles des notifications automatiques de l'application
+  const [catalogItems, setCatalogItems] = useState<NotificationCatalogItem[]>([]);
+  const [catalogSummary, setCatalogSummary] = useState<NotificationCatalogResponse['summary']>({
+    total: 0,
+    enabledCount: 0,
+    disabledCount: 0,
+    customizedCount: 0,
+    byTriggerType: { EVENT: 0, CRON: 0, SMART_LOCAL: 0 },
+  });
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState('ALL');
+  const [catalogTriggerFilter, setCatalogTriggerFilter] = useState('ALL');
+  const [catalogStatusFilter, setCatalogStatusFilter] = useState('ALL');
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [testingKey, setTestingKey] = useState<string | null>(null);
+  const [editingTemplate, setEditingTemplate] = useState<NotificationCatalogItem | null>(null);
+  const [editForm, setEditForm] = useState({
+    enabled: true,
+    titleMg: '',
+    titleFr: '',
+    messageMg: '',
+    messageFr: '',
+    badgeText: '',
+    targetRoute: '',
+  });
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
 
   // Actions globales & Modales
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -272,14 +337,189 @@ export default function NotificationsManagementPage() {
     return () => clearTimeout(timer);
   }, [logsSearch, logsSearchDebounced]);
 
-  // Chargement initial des diffusions manuelles et du résumé des logs internes
+  // Chargement initial des diffusions manuelles, du catalogue et du résumé des logs internes
+  const loadNotificationCatalog = useCallback(async () => {
+    try {
+      setIsLoadingCatalog(true);
+      setCatalogError(null);
+      const res = await systemService.getNotificationCatalog();
+      setCatalogItems(Array.isArray(res?.items) ? res.items : []);
+      if (res?.summary) {
+        setCatalogSummary(res.summary);
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de charger le catalogue des notifications';
+      setCatalogError(msg);
+    } finally {
+      setIsLoadingCatalog(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadManualNotifications();
-  }, [loadManualNotifications]);
+    loadNotificationCatalog();
+  }, [loadManualNotifications, loadNotificationCatalog]);
 
   useEffect(() => {
     loadInternalLogs(logsPage, logsCategoryFilter, logsSearchDebounced);
   }, [loadInternalLogs, logsPage, logsCategoryFilter, logsSearchDebounced]);
+
+  const filteredCatalogItems = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return catalogItems.filter((item) => {
+      if (catalogCategoryFilter !== 'ALL' && item.category !== catalogCategoryFilter) {
+        return false;
+      }
+      if (catalogTriggerFilter !== 'ALL' && item.triggerType !== catalogTriggerFilter) {
+        return false;
+      }
+      if (catalogStatusFilter === 'ENABLED' && !item.enabled) return false;
+      if (catalogStatusFilter === 'DISABLED' && item.enabled) return false;
+      if (!q) return true;
+      return [
+        item.key,
+        item.name,
+        item.description,
+        item.titleMg,
+        item.titleFr,
+        item.messageMg,
+        item.messageFr,
+        item.targetRoute,
+      ].some((field) => field?.toLowerCase().includes(q));
+    });
+  }, [
+    catalogItems,
+    catalogSearch,
+    catalogCategoryFilter,
+    catalogTriggerFilter,
+    catalogStatusFilter,
+  ]);
+
+  const handleToggleCatalogEnabled = async (item: NotificationCatalogItem) => {
+    if (item.key === 'SECURITY_PASSWORD_CHANGED') {
+      toast.error('Les alertes de sécurité critiques restent toujours actives.');
+      return;
+    }
+    try {
+      setTogglingKey(item.key);
+      const updated = await systemService.updateNotificationTemplate(item.key, {
+        enabled: !item.enabled,
+      });
+      setCatalogItems((prev) =>
+        prev.map((c) => (c.key === item.key ? updated : c)),
+      );
+      setCatalogSummary((prev) => {
+        const nextEnabled = prev.enabledCount + (updated.enabled ? 1 : -1);
+        return {
+          ...prev,
+          enabledCount: Math.max(0, nextEnabled),
+          disabledCount: Math.max(0, prev.total - nextEnabled),
+        };
+      });
+      toast.success(
+        `Notification « ${updated.name} » ${updated.enabled ? 'activée' : 'désactivée'}.`,
+      );
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : 'Impossible de mettre à jour le statut.',
+      );
+    } finally {
+      setTogglingKey(null);
+    }
+  };
+
+  const openEditTemplateModal = (item: NotificationCatalogItem) => {
+    setEditingTemplate(item);
+    setEditForm({
+      enabled: item.enabled,
+      titleMg: item.titleMg,
+      titleFr: item.titleFr,
+      messageMg: item.messageMg,
+      messageFr: item.messageFr,
+      badgeText: item.badgeText,
+      targetRoute: item.targetRoute,
+    });
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTemplate) return;
+    if (!editForm.titleMg.trim() || !editForm.messageMg.trim()) {
+      toast.error('Le titre et le message en malgache sont requis.');
+      return;
+    }
+    try {
+      setIsSavingTemplate(true);
+      const updated = await systemService.updateNotificationTemplate(editingTemplate.key, {
+        enabled: editForm.enabled,
+        titleMg: editForm.titleMg.trim(),
+        titleFr: editForm.titleFr.trim(),
+        messageMg: editForm.messageMg.trim(),
+        messageFr: editForm.messageFr.trim(),
+        badgeText: editForm.badgeText.trim(),
+        targetRoute: editForm.targetRoute.trim(),
+      });
+      setCatalogItems((prev) =>
+        prev.map((c) => (c.key === editingTemplate.key ? updated : c)),
+      );
+      toast.success(`Modèle « ${updated.name} » mis à jour.`);
+      setEditingTemplate(null);
+      await loadNotificationCatalog();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
+    } finally {
+      setIsSavingTemplate(false);
+    }
+  };
+
+  const handleResetTemplate = async () => {
+    if (!editingTemplate) return;
+    try {
+      setIsSavingTemplate(true);
+      const reset = await systemService.resetNotificationTemplate(editingTemplate.key);
+      setCatalogItems((prev) =>
+        prev.map((c) => (c.key === editingTemplate.key ? reset : c)),
+      );
+      setEditForm({
+        enabled: reset.enabled,
+        titleMg: reset.titleMg,
+        titleFr: reset.titleFr,
+        messageMg: reset.messageMg,
+        messageFr: reset.messageFr,
+        badgeText: reset.badgeText,
+        targetRoute: reset.targetRoute,
+      });
+      toast.success(`Modèle « ${reset.name} » réinitialisé par défaut.`);
+      await loadNotificationCatalog();
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : 'Impossible de réinitialiser ce modèle.',
+      );
+    } finally {
+      setIsSavingTemplate(false);
+    }
+  };
+
+  const handleTestCatalogPush = async (item: NotificationCatalogItem) => {
+    try {
+      setTestingKey(item.key);
+      const res = await systemService.testCatalogNotification(item.key);
+      if (res.success) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : 'Échec de l’envoi de l’aperçu push.',
+      );
+    } finally {
+      setTestingKey(null);
+    }
+  };
 
   const filteredManualNotifications = useMemo(() => {
     const q = manualSearch.trim().toLowerCase();
@@ -504,6 +744,31 @@ export default function NotificationsManagementPage() {
             </button>
 
             <button
+              id="tab-catalog-notifications"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'catalog'}
+              aria-controls="panel-catalog-notifications"
+              onClick={() => setActiveTab('catalog')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer flex items-center gap-2 ${
+                activeTab === 'catalog'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <span>Catalogue &amp; Règles</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                  activeTab === 'catalog'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[var(--input-bg)] text-[var(--text-muted)]'
+                }`}
+              >
+                {catalogSummary.total}
+              </span>
+            </button>
+
+            <button
               id="tab-internal-logs"
               type="button"
               role="tab"
@@ -532,7 +797,9 @@ export default function NotificationsManagementPage() {
           <p className="text-[11px] text-[var(--text-muted)]">
             {activeTab === 'manual'
               ? 'Uniquement les annonces diffusées manuellement à tous les utilisateurs.'
-              : 'Archive des notifications automatiques ciblées (badges, contributions, amis, VIP…).'}
+              : activeTab === 'catalog'
+                ? 'Liste complète des notifications automatiques, rappels mobiles et contenus FR/MG.'
+                : 'Archive des notifications automatiques ciblées (séries, cours, contributions, amis, VIP…).'}
           </p>
         </div>
 
@@ -807,7 +1074,7 @@ export default function NotificationsManagementPage() {
               <div className="col-span-2 lg:col-span-1 p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] flex flex-col justify-center">
                 <div className="text-[11px] text-[var(--text-muted)]">Portée</div>
                 <div className="text-xs font-medium text-[var(--foreground)] mt-0.5">
-                  Journal d’activité en lecture seule (badges, contributions, VIP, amis)
+                  Journal d’activité en lecture seule (séries, cours, contributions, VIP, amis)
                 </div>
               </div>
             </div>
@@ -831,7 +1098,7 @@ export default function NotificationsManagementPage() {
                       aria-label="Rechercher dans les logs internes"
                       value={logsSearch}
                       onChange={(e) => setLogsSearch(e.target.value)}
-                      placeholder="Destinataire, titre, badge..."
+                      placeholder="Destinataire, titre, étiquette..."
                       className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)]"
                     />
                   </div>
@@ -1021,7 +1288,459 @@ export default function NotificationsManagementPage() {
             </div>
           </div>
         )}
+
+        {/* ── ONGLET 3 : CATALOGUE & RÈGLES DES NOTIFICATIONS DE L'APP ───────── */}
+        {activeTab === 'catalog' && (
+          <div
+            id="panel-catalog-notifications"
+            role="tabpanel"
+            aria-labelledby="tab-catalog-notifications"
+            className="space-y-4"
+          >
+            {/* Métriques synthétiques du catalogue */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+                <div className="text-[11px] text-[var(--text-muted)]">Modèles recensés</div>
+                <div className="text-lg font-semibold font-mono text-[var(--foreground)] mt-0.5">
+                  {catalogSummary.total}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+                <div className="text-[11px] text-[var(--text-muted)]">Actifs / En pause</div>
+                <div className="text-lg font-semibold font-mono text-[var(--foreground)] mt-0.5">
+                  {catalogSummary.enabledCount}
+                  <span className="text-xs font-normal text-[var(--text-muted)]">
+                    {' '}/ {catalogSummary.disabledCount}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+                <div className="text-[11px] text-[var(--text-muted)]">Personnalisés en admin</div>
+                <div className="text-lg font-semibold font-mono text-[var(--accent-text)] mt-0.5">
+                  {catalogSummary.customizedCount}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)]">
+                <div className="text-[11px] text-[var(--text-muted)]">Répartition déclencheurs</div>
+                <div className="text-xs font-mono text-[var(--foreground)] mt-1">
+                  {catalogSummary.byTriggerType.EVENT} Évén. · {catalogSummary.byTriggerType.CRON} Cron · {catalogSummary.byTriggerType.SMART_LOCAL} Mobile
+                </div>
+              </div>
+            </div>
+
+            {/* Tableau / Cartes du catalogue */}
+            <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--card-border)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Liste des notifications ({filteredCatalogItems.length})
+                </h2>
+
+                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
+                  <div className="relative flex-1 sm:w-56">
+                    <Search
+                      size={13}
+                      aria-hidden="true"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]"
+                    />
+                    <input
+                      type="search"
+                      aria-label="Rechercher un modèle de notification"
+                      value={catalogSearch}
+                      onChange={(e) => setCatalogSearch(e.target.value)}
+                      placeholder="Nom, clé, texte FR/MG..."
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)]"
+                    />
+                  </div>
+
+                  <select
+                    aria-label="Filtrer par catégorie"
+                    value={catalogCategoryFilter}
+                    onChange={(e) => setCatalogCategoryFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                  >
+                    {CATEGORY_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filtrer par déclencheur"
+                    value={catalogTriggerFilter}
+                    onChange={(e) => setCatalogTriggerFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                  >
+                    <option value="ALL">Tous déclencheurs</option>
+                    <option value="EVENT">Événements temps réel</option>
+                    <option value="CRON">Planifiés (Cron serveur)</option>
+                    <option value="SMART_LOCAL">Rappels mobiles</option>
+                  </select>
+
+                  <select
+                    aria-label="Filtrer par état"
+                    value={catalogStatusFilter}
+                    onChange={(e) => setCatalogStatusFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--foreground)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                  >
+                    <option value="ALL">Tous états</option>
+                    <option value="ENABLED">Actives</option>
+                    <option value="DISABLED">Désactivées</option>
+                  </select>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={loadNotificationCatalog}
+                    disabled={isLoadingCatalog}
+                  >
+                    Actualiser
+                  </Button>
+                </div>
+              </div>
+
+              {isLoadingCatalog ? (
+                <div className="py-14 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+                  <Loader2 size={16} className="animate-spin text-[var(--accent)]" />
+                  <span>Chargement du catalogue des notifications...</span>
+                </div>
+              ) : catalogError ? (
+                <div className="py-12 px-4 text-center space-y-2">
+                  <p className="text-xs text-red-600 dark:text-red-400">{catalogError}</p>
+                  <Button variant="outline" size="sm" onClick={loadNotificationCatalog}>
+                    Réessayer
+                  </Button>
+                </div>
+              ) : filteredCatalogItems.length === 0 ? (
+                <div className="py-14 px-4 text-center text-xs text-[var(--text-muted)]">
+                  Aucun modèle de notification ne correspond à ces critères.
+                </div>
+              ) : (
+                <>
+                  {/* Vue mobile (< md) */}
+                  <div className="divide-y divide-[var(--card-border)] md:hidden">
+                    {filteredCatalogItems.map((item) => {
+                      const catObj = getCategoryMeta(item.category);
+                      return (
+                        <div key={item.key} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-semibold text-[var(--foreground)]">
+                                {item.name}
+                              </div>
+                              <div className="text-[10px] font-mono text-[var(--text-subtle)]">
+                                {item.key} · {catObj.shortLabel}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCatalogEnabled(item)}
+                              disabled={togglingKey === item.key}
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                                item.enabled
+                                  ? 'bg-[var(--accent-light)] text-[var(--accent-text)] border-[var(--accent-border)]'
+                                  : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--card-border)]'
+                              }`}
+                            >
+                              {item.enabled ? 'Actif' : 'Désactivé'}
+                            </button>
+                          </div>
+
+                          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                            {item.description}
+                          </p>
+
+                          <div className="p-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] space-y-1">
+                            <div className="text-[11px] font-medium text-[var(--foreground)]">
+                              {item.titleFr}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)] line-clamp-2">
+                              {item.messageFr}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {TRIGGER_LABELS[item.triggerType]} · {item.triggerLabel}
+                            </span>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => handleTestCatalogPush(item)}
+                                disabled={testingKey === item.key}
+                                className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--foreground)] cursor-pointer"
+                              >
+                                {testingKey === item.key ? 'Envoi...' : 'Tester'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditTemplateModal(item)}
+                                className="text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
+                              >
+                                Modifier
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tableau tablette & bureau (md+) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--text-muted)] font-semibold text-[11px]">
+                          <th className="px-4 py-2.5">Notification &amp; Déclencheur</th>
+                          <th className="px-4 py-2.5">Contenu FR / MG</th>
+                          <th className="px-4 py-2.5">Canaux &amp; Cible</th>
+                          <th className="px-4 py-2.5">État</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--card-border)]">
+                        {filteredCatalogItems.map((item) => {
+                          const catObj = getCategoryMeta(item.category);
+                          return (
+                            <tr
+                              key={item.key}
+                              className="hover:bg-[var(--card-hover)] transition-colors"
+                            >
+                              <td className="px-4 py-3 align-top max-w-[260px]">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-semibold text-[var(--foreground)]">
+                                    {item.name}
+                                  </span>
+                                  {item.isCustomized && (
+                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-[var(--accent-light)] text-[var(--accent-text)] border border-[var(--accent-border)]">
+                                      Modifié
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] font-mono text-[var(--text-subtle)] mt-0.5">
+                                  {item.key}
+                                </div>
+                                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] border border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--foreground)]">
+                                    {catObj.shortLabel}
+                                  </span>
+                                  <span className="text-[11px] text-[var(--text-muted)]">
+                                    {item.triggerLabel}
+                                  </span>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3 align-top max-w-md">
+                                <div className="font-medium text-[var(--foreground)]">
+                                  {item.titleFr}
+                                </div>
+                                <p className="text-[11px] text-[var(--text-muted)] line-clamp-2 mt-0.5">
+                                  {item.messageFr}
+                                </p>
+                                <div className="text-[11px] text-[var(--text-subtle)] mt-1 line-clamp-1">
+                                  MG : {item.titleMg}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3 align-top whitespace-nowrap">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {item.channels.push && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium border border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--foreground)]">
+                                      Push
+                                    </span>
+                                  )}
+                                  {item.channels.inApp && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium border border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--foreground)]">
+                                      In-App
+                                    </span>
+                                  )}
+                                  {item.channels.email && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium border border-[var(--card-border)] bg-[var(--input-bg)] text-[var(--foreground)]">
+                                      E-mail
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] font-mono text-[var(--text-muted)] mt-1.5 truncate max-w-[190px]">
+                                  {item.targetRoute}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3 align-top whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleCatalogEnabled(item)}
+                                  disabled={togglingKey === item.key}
+                                  aria-pressed={item.enabled}
+                                  className={`px-2.5 py-1 rounded text-[10px] font-semibold border transition cursor-pointer ${
+                                    item.enabled
+                                      ? 'bg-[var(--accent-light)] text-[var(--accent-text)] border-[var(--accent-border)]'
+                                      : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--card-border)]'
+                                  }`}
+                                >
+                                  {togglingKey === item.key
+                                    ? '...'
+                                    : item.enabled
+                                      ? 'Actif'
+                                      : 'Désactivé'}
+                                </button>
+                              </td>
+
+                              <td className="px-4 py-3 text-right align-top whitespace-nowrap space-x-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleTestCatalogPush(item)}
+                                  disabled={testingKey === item.key}
+                                  className="px-2 py-1 rounded text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--foreground)] hover:bg-[var(--input-bg)] transition cursor-pointer"
+                                >
+                                  {testingKey === item.key ? 'Envoi...' : 'Tester'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditTemplateModal(item)}
+                                  className="px-2 py-1 rounded text-[11px] font-medium text-[var(--accent-text)] hover:bg-[var(--accent-light)] transition cursor-pointer"
+                                >
+                                  Modifier
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* ── MODALE : ÉDITION D'UN MODÈLE DU CATALOGUE ────────────────────────── */}
+      <Modal
+        isOpen={editingTemplate !== null}
+        onClose={() => setEditingTemplate(null)}
+        title={editingTemplate ? `Modifier : ${editingTemplate.name}` : 'Modifier la notification'}
+        subtitle={
+          editingTemplate
+            ? `${editingTemplate.key} · ${TRIGGER_LABELS[editingTemplate.triggerType]}`
+            : undefined
+        }
+        maxWidth="xl"
+      >
+        {editingTemplate && (
+          <form onSubmit={handleSaveTemplate} className="space-y-3.5">
+            <div className="p-3 rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-[var(--foreground)]">
+                  {editingTemplate.description}
+                </span>
+                {editingTemplate.key !== 'SECURITY_PASSWORD_CHANGED' && (
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--foreground)] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={editForm.enabled}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, enabled: e.target.checked }))
+                      }
+                      className="rounded border-[var(--input-border)] accent-[var(--accent)]"
+                    />
+                    <span>Active</span>
+                  </label>
+                )}
+              </div>
+              {editingTemplate.variables && editingTemplate.variables.length > 0 && (
+                <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                  Variables dynamiques :{' '}
+                  {editingTemplate.variables.map((v) => `{{${v}}}`).join(' · ')}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Titre malgache *"
+                value={editForm.titleMg}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, titleMg: e.target.value }))
+                }
+                required
+              />
+              <Input
+                label="Titre français"
+                value={editForm.titleFr}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, titleFr: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Textarea
+                label="Message malgache *"
+                value={editForm.messageMg}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, messageMg: e.target.value }))
+                }
+                rows={3}
+                required
+              />
+              <Textarea
+                label="Message français"
+                value={editForm.messageFr}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, messageFr: e.target.value }))
+                }
+                rows={3}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Route cible (deep link)"
+                value={editForm.targetRoute}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, targetRoute: e.target.value }))
+                }
+              />
+              <Input
+                label="Étiquette de la notification"
+                value={editForm.badgeText}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, badgeText: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--card-border)]">
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={handleResetTemplate}
+                disabled={isSavingTemplate || !editingTemplate.isCustomized}
+              >
+                Réinitialiser par défaut
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() => setEditingTemplate(null)}
+                >
+                  Annuler
+                </Button>
+                <Button variant="primary" size="sm" type="submit" isLoading={isSavingTemplate}>
+                  Enregistrer
+                </Button>
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* ── MODALE : DÉTAIL D'UN LOG INTERNE ───────────────────────────────── */}
       <Modal
@@ -1295,7 +2014,7 @@ export default function NotificationsManagementPage() {
               options={PRESET_ROUTES}
             />
             <Input
-              label="Texte du badge (optionnel)"
+              label="Étiquette de la notification (optionnel)"
               value={badgeText}
               onChange={(e) => setBadgeText(e.target.value)}
               placeholder="ex: Ohabolana, Fanamby..."

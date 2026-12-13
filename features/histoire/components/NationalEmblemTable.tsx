@@ -40,7 +40,19 @@ export function NationalEmblemTable({ items, onEdit, onDelete }: NationalEmblemT
             {items.map((item) => (
               <tr key={item.id} className="hover:bg-[var(--card-hover)] transition-colors">
                 <td className="py-3 px-3.5 font-mono font-bold text-[var(--accent)] whitespace-nowrap">
-                  {item.period}
+                  <div>{item.period}</div>
+                  {(item.chronology?.periodBucketIds || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {(item.chronology?.periodBucketIds || []).map((bucket) => (
+                        <span
+                          key={bucket}
+                          className="text-[9.5px] font-normal px-1.5 py-0.2 rounded bg-[var(--input-bg)] text-[var(--text-muted)] border border-[var(--input-border)]"
+                        >
+                          {bucket.replace('-', '–')}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td className="py-3 px-3.5 text-center">
                   <div className="w-14 h-14 mx-auto rounded-lg overflow-hidden bg-[var(--input-bg)] border border-[var(--card-border)] shadow-xs flex items-center justify-center">
@@ -62,12 +74,12 @@ export function NationalEmblemTable({ items, onEdit, onDelete }: NationalEmblemT
                   <p className="text-[var(--foreground)] leading-relaxed">{item.descriptionFr}</p>
                   {item.descriptionMg && (
                     <p className="text-[11px] text-[var(--text-muted)] italic">
-                      🇲🇬 {item.descriptionMg}
+                      MG · {item.descriptionMg}
                     </p>
                   )}
                   {item.notesFr && (
                     <p className="text-[10.5px] text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md inline-block">
-                      📌 {item.notesFr}
+                      {item.notesFr}
                     </p>
                   )}
                 </td>

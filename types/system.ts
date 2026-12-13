@@ -38,6 +38,54 @@ export interface InternalNotificationLogsResponse {
   };
 }
 
+export type NotificationTriggerType = 'EVENT' | 'CRON' | 'SMART_LOCAL';
+
+export interface NotificationCatalogItem {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  triggerType: NotificationTriggerType;
+  triggerLabel: string;
+  channels: {
+    push: boolean;
+    inApp: boolean;
+    email: boolean;
+  };
+  defaultEnabled: boolean;
+  defaultTitleMg: string;
+  defaultTitleFr: string;
+  defaultMessageMg: string;
+  defaultMessageFr: string;
+  defaultBadgeText: string;
+  defaultTargetRoute: string;
+  smartChannelKey?: string;
+  defaultHour?: number;
+  defaultMinute?: number;
+  defaultWeekday?: number;
+  variables?: string[];
+  enabled: boolean;
+  titleMg: string;
+  titleFr: string;
+  messageMg: string;
+  messageFr: string;
+  badgeText: string;
+  targetRoute: string;
+  isCustomized: boolean;
+  updatedAt: string | null;
+}
+
+export interface NotificationCatalogResponse {
+  items: NotificationCatalogItem[];
+  summary: {
+    total: number;
+    enabledCount: number;
+    disabledCount: number;
+    customizedCount: number;
+    byTriggerType: Record<NotificationTriggerType, number>;
+  };
+}
+
 export type UserRole = 'ADMIN' | 'MODERATOR' | 'CONTRIBUTOR' | 'USER';
 export type SubscriptionTier = 'FREE' | 'PREMIUM' | 'VIP';
 

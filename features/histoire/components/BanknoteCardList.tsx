@@ -133,7 +133,7 @@ function BanknoteCard({
           <span className="font-mono text-[11px]">{item.period}</span>
         </div>
         <h4 className="font-bold text-[var(--foreground)] text-sm truncate">{item.titleFr}</h4>
-        <p className="text-[11px] text-[var(--text-muted)] font-medium truncate">🇲🇬 {item.titleMg}</p>
+        <p className="text-[11px] text-[var(--text-muted)] font-medium truncate">MG · {item.titleMg}</p>
         <div className="p-2 bg-[var(--input-bg)] rounded-lg border border-[var(--card-border)]">
           <p className="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-relaxed">
             <span className="font-semibold text-[var(--foreground)]">{isVerso ? 'Verso : ' : 'Recto : '}</span>
@@ -144,8 +144,24 @@ function BanknoteCard({
         </div>
       </div>
 
-      {/* Actions */}
-      <div className="flex items-center justify-end gap-1 pt-2 border-t border-[var(--card-border)]">
+      {/* Tranches chronologiques & Actions */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--card-border)]">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {item.chronology?.emissionYear && (
+            <span className="text-[10.5px] font-mono text-[var(--text-muted)]">
+              Émis {item.chronology.emissionYear}
+            </span>
+          )}
+          {(item.chronology?.periodBucketIds || []).map((bucket) => (
+            <span
+              key={bucket}
+              className="px-1.5 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--input-border)] text-[10px] font-mono text-[var(--text-muted)]"
+            >
+              {bucket === 'UNKNOWN' ? 'Date inconnue' : bucket.replace('-', '–')}
+            </span>
+          ))}
+        </div>
+        <div className="flex items-center gap-1">
         <button
           onClick={onEdit}
           className="p-1.5 text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--input-bg)] rounded-lg transition-colors cursor-pointer"
@@ -160,6 +176,7 @@ function BanknoteCard({
         >
           <Trash2 size={14} />
         </button>
+        </div>
       </div>
     </div>
   );
