@@ -7,6 +7,7 @@ import {
   NatureEmblemItem,
   HistoryDateItem,
   NationalEmblemItem,
+  HistoryTimelineConfig,
 } from '@/types/history';
 
 export const historyService = {
@@ -175,7 +176,18 @@ export const historyService = {
     });
   },
 
-  // 8. Synchronisation des données par défaut
+  // 8. Configuration des frises chronologiques (10 ans Présidents, 20 ans autres)
+  async getTimelineConfig(): Promise<HistoryTimelineConfig> {
+    return fetchApi<HistoryTimelineConfig>('/admin/history/timeline-config');
+  },
+  async updateTimelineConfig(data: Partial<HistoryTimelineConfig>): Promise<HistoryTimelineConfig> {
+    return fetchApi<HistoryTimelineConfig>('/admin/history/timeline-config', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  // 9. Synchronisation des données par défaut
   async seedDefaults(force = false): Promise<{ success: boolean; message: string }> {
     return fetchApi<{ success: boolean; message: string }>('/admin/history/seed', {
       method: 'POST',

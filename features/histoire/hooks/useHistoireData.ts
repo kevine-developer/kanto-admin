@@ -10,7 +10,15 @@ import type {
   NatureEmblemItem,
   HistoryDateItem,
   CivicLessonItem,
+  HistoryTimelineConfig,
 } from '@/types/history';
+
+export const DEFAULT_TIMELINE_CONFIG: HistoryTimelineConfig = {
+  presidentsStepYears: 20,
+  banknotesStepYears: 20,
+  datesStepYears: 20,
+  emblemsStepYears: 20,
+};
 
 export interface HistoireAllData {
   presidents: PresidentItem[];
@@ -20,6 +28,7 @@ export interface HistoireAllData {
   natureEmblems: NatureEmblemItem[];
   historyDates: HistoryDateItem[];
   lessons: CivicLessonItem[];
+  timelineConfig: HistoryTimelineConfig;
 }
 
 /**
@@ -35,6 +44,7 @@ export function useHistoireData() {
     natureEmblems: [],
     historyDates: [],
     lessons: [],
+    timelineConfig: DEFAULT_TIMELINE_CONFIG,
   });
 
   const [isLoading, setIsLoading] = useState(true);
@@ -50,6 +60,7 @@ export function useHistoireData() {
         natureData,
         datesData,
         lessonsData,
+        timelineCfg,
       ] = await Promise.all([
         historyService.getPresidents().catch((err) => {
           console.error('[histoire] getPresidents:', err);
@@ -79,6 +90,7 @@ export function useHistoireData() {
           console.error('[histoire] getLessons:', err);
           return [] as CivicLessonItem[];
         }),
+        historyService.getTimelineConfig().catch(() => DEFAULT_TIMELINE_CONFIG),
       ]);
 
       setData({
@@ -89,6 +101,7 @@ export function useHistoireData() {
         natureEmblems: natureData,
         historyDates: datesData,
         lessons: lessonsData,
+        timelineConfig: timelineCfg,
       });
     } catch (err) {
       console.error('[histoire] Erreur chargement global:', err);

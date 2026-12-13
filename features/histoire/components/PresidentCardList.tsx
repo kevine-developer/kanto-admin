@@ -58,7 +58,7 @@ function PresidentCard({
           <h3 className="font-bold text-[var(--foreground)] text-sm truncate">{item.name}</h3>
           <p className="text-[11px] text-[var(--text-muted)] font-mono">{item.period}</p>
           <p className="text-xs text-[var(--accent)] mt-0.5 font-semibold truncate">{item.titleFr}</p>
-          <p className="text-[11px] text-[var(--text-muted)] italic truncate">🇲🇬 {item.titleMg}</p>
+          <p className="text-[11px] text-[var(--text-muted)] italic truncate">MG · {item.titleMg}</p>
         </div>
       </div>
 
@@ -67,7 +67,7 @@ function PresidentCard({
           <p className="text-xs italic text-[var(--foreground)] font-serif leading-snug">« {item.quoteFr} »</p>
           {item.quoteMg && (
             <p className="text-[10.5px] text-[var(--text-muted)] italic font-serif">
-              🇲🇬 « {item.quoteMg} »
+              MG · « {item.quoteMg} »
             </p>
           )}
         </div>
@@ -88,7 +88,17 @@ function PresidentCard({
       )}
 
       <div className="flex items-center justify-between pt-2.5 border-t border-[var(--card-border)] text-xs text-[var(--text-muted)]">
-        <span className="font-mono text-[10.5px]">Ordre: #{item.orderIndex}</span>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="font-mono text-[10.5px]">Ordre: #{item.orderIndex}</span>
+          {(item.chronology?.periodBucketIds || []).map((bucket) => (
+            <span
+              key={bucket}
+              className="px-1.5 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--input-border)] text-[10px] font-mono text-[var(--text-muted)]"
+            >
+              {bucket === 'UNKNOWN' ? 'Inconnue' : bucket.replace('-', '–')}
+            </span>
+          ))}
+        </div>
         <div className="flex items-center gap-1">
           <button
             onClick={onEdit}

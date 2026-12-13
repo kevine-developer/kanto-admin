@@ -1,6 +1,8 @@
 import { fetchApi } from '@/lib/api-client';
 import {
   NotificationItem,
+  NotificationCatalogItem,
+  NotificationCatalogResponse,
   InternalNotificationLogsResponse,
   UserAccount,
   UserDetails,
@@ -75,6 +77,53 @@ export const systemService = {
 
   async deleteNotification(id: string): Promise<void> {
     await fetchApi(`/admin/notifications/${id}`, { method: 'DELETE' });
+  },
+
+  async getNotificationCatalog(): Promise<NotificationCatalogResponse> {
+    return fetchApi<NotificationCatalogResponse>('/admin/notifications/catalog');
+  },
+
+  async updateNotificationTemplate(
+    key: string,
+    payload: {
+      enabled?: boolean;
+      titleMg?: string;
+      titleFr?: string;
+      messageMg?: string;
+      messageFr?: string;
+      badgeText?: string;
+      targetRoute?: string;
+    },
+  ): Promise<NotificationCatalogItem> {
+    return fetchApi<NotificationCatalogItem>(
+      `/admin/notifications/catalog/${encodeURIComponent(key)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  async resetNotificationTemplate(key: string): Promise<NotificationCatalogItem> {
+    return fetchApi<NotificationCatalogItem>(
+      `/admin/notifications/catalog/${encodeURIComponent(key)}/reset`,
+      {
+        method: 'POST',
+      },
+    );
+  },
+
+  async testCatalogNotification(
+    key: string,
+    targetToken?: string,
+  ): Promise<{ success: boolean; sentCount: number; message: string }> {
+    return fetchApi<{ success: boolean; sentCount: number; message: string }>(
+      `/admin/notifications/catalog/${encodeURIComponent(key)}/test-push`,
+      {
+        method: 'POST',
+        body: JSON.stringify(targetToken ? { targetToken } : {}),
+      },
+    );
   },
 
   // ─── Utilisateurs ───────────────────────────────────────────────────────────
