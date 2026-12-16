@@ -22,7 +22,6 @@ import {
   CheckCircle2,
   AlertCircle,
   PlusCircle,
-  Layers,
   X,
   Loader2,
   ChevronDown,
@@ -30,14 +29,11 @@ import {
   RotateCcw,
 } from 'lucide-react';
 
-type ActiveTab = 'leaderboard' | 'ranks';
-
 /**
- * Page d'administration de la progression, des rangs culturels et du classement des joueurs.
+ * Page d'administration de la progression, des niveaux et du classement des joueurs.
  * Permet la supervision de l'XP, du leaderboard et l'ajustement direct des points.
  */
 export default function ProgressionAdminPage() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('leaderboard');
   const [selectedLevel, setSelectedLevel] = useState<number | 'ALL'>('ALL');
   const [isLevelDropdownOpen, setIsLevelDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -178,7 +174,7 @@ export default function ProgressionAdminPage() {
         {/* En-tête standardisé */}
         <PageHeader
           title="Progression & Gamification"
-          description="Supervision de l'engagement des joueurs, des séries actives et de la hiérarchie des 10 Rangs Culturels Malagasy."
+          description="Supervision de l'engagement des joueurs, des séries actives, des niveaux et du classement."
           icon={Trophy}
           actions={
             <button
@@ -269,43 +265,8 @@ export default function ProgressionAdminPage() {
           </div>
         </div>
 
-        {/* Onglets épurés */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl border border-[var(--card-border)] bg-[var(--card)] shadow-xs w-fit">
-          <button
-            onClick={() => setActiveTab('leaderboard')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'leaderboard'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--foreground)] hover:bg-[var(--card-hover)]'
-            }`}
-          >
-            <Trophy size={13} />
-            <span>Classement & Joueurs</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeTab === 'leaderboard' ? 'bg-white/20 text-white' : 'bg-[var(--input-bg)] text-[var(--text-muted)]'
-              }`}
-            >
-              {leaderboard.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('ranks')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'ranks'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--foreground)] hover:bg-[var(--card-hover)]'
-            }`}
-          >
-            <Layers size={13} />
-            <span>Les 10 Rangs Culturels</span>
-          </button>
-        </div>
-
-        {/* ─── ONGLET 1 : CLASSEMENT ─────────────────────────────────────────── */}
-        {activeTab === 'leaderboard' && (
-          <div className="space-y-3">
+        {/* ─── CLASSEMENT & JOUEURS ──────────────────────────────────────────── */}
+        <div className="space-y-3">
             {/* Barre de recherche et filtre de niveau */}
             <div className="p-3 rounded-xl border border-[var(--card-border)] bg-[var(--card)] shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
               <div className="relative flex-1">
@@ -346,7 +307,7 @@ export default function ProgressionAdminPage() {
                   {activeRankObj ? (
                     <span className="flex items-center gap-1.5 font-semibold">
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: activeRankObj.color }} />
-                      Niveau {activeRankObj.level} • {activeRankObj.titleMg}
+                      Niveau {activeRankObj.level}
                     </span>
                   ) : (
                     <span>Tous les niveaux</span>
@@ -412,7 +373,7 @@ export default function ProgressionAdminPage() {
                           <div className="flex items-center gap-2 truncate">
                             <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: rank.color }} />
                             <span className="truncate">
-                              Niv. {rank.level} • {rank.titleMg}
+                              Niveau {rank.level} ({rank.minXp} XP+)
                             </span>
                           </div>
                           <span className="font-mono text-[10px] opacity-75 shrink-0 ml-1">
@@ -444,7 +405,6 @@ export default function ProgressionAdminPage() {
                       <tr className="border-b border-[var(--card-border)] bg-[var(--input-bg)] text-[11px] font-semibold text-[var(--text-muted)]">
                         <th className="py-2.5 px-3.5 w-16 text-center">Rang</th>
                         <th className="py-2.5 px-3.5">Joueur</th>
-                        <th className="py-2.5 px-3.5">Rang Culturel</th>
                         <th className="py-2.5 px-3.5 text-center">Niveau</th>
                         <th className="py-2.5 px-3.5 text-center">Série (Streak)</th>
                         <th className="py-2.5 px-3.5 text-right">XP Acquis</th>
@@ -454,7 +414,6 @@ export default function ProgressionAdminPage() {
                     <tbody className="divide-y divide-[var(--card-border)]">
                       {filteredPlayers.map((player, idx) => {
                         const rankNumber = player.rank || idx + 1;
-                        const culturalRank = progressionService.getRankForLevel(player.level);
 
                         return (
                           <tr key={player.userId || idx} className="hover:bg-[var(--card-hover)] transition-colors">
@@ -494,24 +453,6 @@ export default function ProgressionAdminPage() {
                                   </div>
                                 </div>
                               </div>
-                            </td>
-
-                            {/* Rang Culturel Malagasy */}
-                            <td className="py-2.5 px-3.5">
-                              <span
-                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border shadow-2xs"
-                                style={{
-                                  borderColor: culturalRank.color,
-                                  color: culturalRank.color,
-                                  backgroundColor: `${culturalRank.color}15`,
-                                }}
-                              >
-                                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: culturalRank.color }} />
-                                <span>{culturalRank.titleMg}</span>
-                                <span className="opacity-70 text-[10px] font-normal">
-                                  ({culturalRank.titleFr})
-                                </span>
-                              </span>
                             </td>
 
                             {/* Niveau */}
@@ -563,103 +504,6 @@ export default function ProgressionAdminPage() {
               )}
             </div>
           </div>
-        )}
-
-        {/* ─── ONGLET 2 : LES 10 RANGS CULTURELS ───────────────────────────────── */}
-        {activeTab === 'ranks' && (
-          <div className="space-y-4">
-            <div className="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] shadow-xs">
-              <h3 className="text-xs font-bold text-[var(--foreground)]">
-                Échelle Initiatique du Conservatoire Kanto
-              </h3>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-relaxed">
-                Chaque palier d&apos;expérience franchi par un apprenant débloque un titre culturel
-                traditionnel malagasy récompensant sa maîtrise des contes, sagesses et de l&apos;art oratoire.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {CULTURAL_RANKS.map((rank) => {
-                const playerCount = stats.levelDistribution[rank.level] || 0;
-                const percentOfTotal =
-                  stats.totalPlayers > 0
-                    ? Math.round((playerCount / stats.totalPlayers) * 100)
-                    : 0;
-
-                return (
-                  <div
-                    key={rank.level}
-                    className="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--accent)] transition-colors shadow-xs flex flex-col justify-between space-y-3"
-                  >
-                    <div>
-                      {/* Titre & Badge */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold font-mono text-white shrink-0 shadow-xs"
-                            style={{ backgroundColor: rank.color }}
-                          >
-                            {rank.level}
-                          </span>
-                          <div className="min-w-0">
-                            <h4 className="font-bold text-xs text-[var(--foreground)] truncate">
-                              {rank.titleMg}
-                            </h4>
-                            <span className="text-[10px] text-[var(--text-muted)] block">
-                              {rank.titleFr}
-                            </span>
-                          </div>
-                        </div>
-
-                        <span className="font-mono text-xs font-semibold text-[var(--foreground)] bg-[var(--input-bg)] border border-[var(--input-border)] px-2 py-0.5 rounded-md shrink-0">
-                          {rank.minXp} XP+
-                        </span>
-                      </div>
-
-                      {/* Description Bilingue */}
-                      <div className="space-y-1 text-xs mt-2.5">
-                        <p className="text-[var(--foreground)] font-medium leading-relaxed text-[11px]">
-                          {rank.descriptionMg}
-                        </p>
-                        <p className="text-[var(--text-muted)] italic leading-relaxed text-[10px]">
-                          {rank.descriptionFr}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Jauge des joueurs ayant ce rang */}
-                    <div className="pt-2 border-t border-[var(--card-border)] space-y-2">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[var(--text-muted)]">Joueurs à ce niveau</span>
-                        <span className="font-mono font-semibold text-[var(--foreground)]">
-                          {playerCount} ({percentOfTotal}%)
-                        </span>
-                      </div>
-                      <div className="w-full bg-[var(--input-bg)] h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{
-                            width: `${Math.max(4, percentOfTotal)}%`,
-                            backgroundColor: rank.color,
-                          }}
-                        />
-                      </div>
-                      <button
-                        onClick={() => {
-                          setSelectedLevel(rank.level);
-                          setActiveTab('leaderboard');
-                        }}
-                        className="w-full py-1 text-center text-xs font-medium rounded-lg border border-[var(--card-border)] bg-[var(--input-bg)] hover:bg-[var(--card-hover)] text-[var(--foreground)] transition cursor-pointer"
-                      >
-                        Filtrer les joueurs de ce rang &rarr;
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         {/* ─── MODALE : AJUSTEMENT D'XP MANUEL ──────────────────────────────── */}
         {selectedUserForXp && (
