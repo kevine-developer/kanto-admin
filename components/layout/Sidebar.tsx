@@ -35,6 +35,7 @@ import {
   Star,
   GraduationCap,
   Bot,
+  Globe,
 } from 'lucide-react';
 
 interface AuthUser {
@@ -73,6 +74,7 @@ const NAV_GROUPS: {
   {
     label: 'Patrimoine & Savoirs',
     items: [
+      { href: '/patrimoine', icon: Globe, label: 'Patrimoine & Atlas V2' },
       { href: '/histoire', icon: Landmark, label: 'Histoire & Emblèmes' },
       { href: '/contes', icon: BookOpen, label: 'Contes & Angano' },
       { href: '/proverbes', icon: ScrollText, label: 'Proverbes & Fady' },

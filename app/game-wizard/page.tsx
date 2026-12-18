@@ -31,6 +31,7 @@ import {
   Calendar,
   TreePine,
   Search,
+  Globe,
 } from 'lucide-react';
 
 // ─── Types & Enums ────────────────────────────────────────────────────────────
@@ -42,6 +43,7 @@ type ContentSourceType =
   | 'NATURE_EMBLEM'
   | 'HISTORY_DATE'
   | 'MALAGASY_ITEM'
+  | 'HERITAGE_ENTRY'
   | 'FREE_FORM';
 
 type GameQuestionFormat =
@@ -103,6 +105,7 @@ const SOURCE_CATEGORIES: { type: ContentSourceType; label: string; icon: React.C
   { type: 'NATURE_EMBLEM', label: 'Faune & Flore Emblématiques', icon: TreePine },
   { type: 'HISTORY_DATE', label: 'Repères Historiques', icon: Calendar },
   { type: 'MALAGASY_ITEM', label: 'Ohabolana & Proverbes', icon: ScrollText },
+  { type: 'HERITAGE_ENTRY', label: 'Patrimoine & Atlas V2', icon: Globe },
 ];
 
 export default function GameWizardPage() {
@@ -117,6 +120,16 @@ export default function GameWizardPage() {
   const [selectedSourceType, setSelectedSourceType] = useState<ContentSourceType>('PRESIDENT');
   const [searchSource, setSearchSource] = useState('');
   const [selectedSource, setSelectedSource] = useState<ContentSourceItem | null>(null);
+  const [preselectSourceId, setPreselectSourceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const st = params.get('sourceType') as ContentSourceType | null;
+    const sid = params.get('sourceId');
+    if (st) setSelectedSourceType(st);
+    if (sid) setPreselectSourceId(sid);
+  }, []);
 
   // Aperçu mobile
 
@@ -160,7 +173,8 @@ export default function GameWizardPage() {
       const res = await fetchApi<{ items: ContentSourceItem[]; total: number }>(
         `/admin/game-wizard/sources?${q.toString()}`
       );
-      setSources(res.items || []);
+      const items = res.items || [];
+      setSources(items);
     } catch (err) {
       console.error('Erreur chargement sources:', err);
       toast.error('Impossible de charger les contenus du Conservatoire');
@@ -174,6 +188,15 @@ export default function GameWizardPage() {
       void loadSources(selectedSourceType, searchSource);
     }
   }, [selectedSourceType, searchSource, loadSources]);
+
+  useEffect(() => {
+    if (!preselectSourceId || sources.length === 0) return;
+    const match = sources.find((item) => item.id === preselectSourceId);
+    if (match) {
+      setSelectedSource(match);
+      setPreselectSourceId(null);
+    }
+  }, [preselectSourceId, sources]);
 
   // ─── Génération assistée de suggestions ──────────────────────────────────────
   const handleGenerateSuggestions = async (formatOverride?: GameQuestionFormat) => {
